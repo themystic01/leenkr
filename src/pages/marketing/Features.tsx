@@ -15,7 +15,7 @@ const FEATURES = [
   {
     icon: CreditCard,
     title: 'Product cards that sell',
-    copy: 'Image, name, price and a button that goes wherever you already check out. Three products on Free, unlimited on Pro.',
+    copy: 'Image, name, price and a button that goes wherever you already check out. Six products and ten links on Free; ten products and unlimited links on Pro; fifty products and unlimited links on Creator.',
   },
   {
     icon: Link2,

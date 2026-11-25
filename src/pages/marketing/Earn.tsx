@@ -88,13 +88,13 @@ export default function Earn() {
             <article className="mk-card">
               <h3>5% on Creator</h3>
               <p className="mk-copy">
-                A creator on Creator at $24/month pays you $1.20 every month they stay subscribed.
+                A creator on Creator at $9/month pays you $0.45 every month they stay subscribed.
               </p>
             </article>
             <article className="mk-card">
               <h3>4% on Pro</h3>
               <p className="mk-copy">
-                A creator on Pro at $9/month pays you $0.36 every month. Small per referral, and it compounds
+                A creator on Pro at $4/month pays you $0.16 every month. Small per referral, and it compounds
                 with volume.
               </p>
             </article>

@@ -86,14 +86,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // has already walked them through the setup.
   const readSession = useCallback(async (user: AuthUser): Promise<Session> => {
     let onboarded = readOnboarded(user.id)
-    if (backend && !onboarded) {
-      const { data } = await backend.from('pages').select('id').eq('owner_id', user.id).maybeSingle()
-      onboarded = Boolean(data)
+    // The plan is an entitlement the database owns: account_plan() is the only
+    // thing that answers it, never a client-stored value.
+    let plan: Plan = 'free'
+    if (backend) {
+      const [pageRead, planRead] = await Promise.all([
+        onboarded
+          ? Promise.resolve({ data: null })
+          : backend.from('pages').select('id').eq('owner_id', user.id).maybeSingle(),
+        backend.rpc('account_plan', { p_owner: user.id }),
+      ])
+      onboarded = onboarded || Boolean(pageRead.data)
+      if (planRead.data === 'pro' || planRead.data === 'creator') plan = planRead.data
     }
     return {
       email: user.email ?? '',
       name: user.user_metadata?.name ?? '',
-      plan: 'free',
+      plan,
       onboarded,
       userId: user.id,
     }

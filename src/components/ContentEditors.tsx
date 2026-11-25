@@ -6,10 +6,13 @@ export function LinksEditor({
   items,
   onAdd,
   onRemove,
+  addDisabled = false,
 }: {
   items: LinkItem[]
   onAdd: (item: Omit<LinkItem, 'id'>) => void
   onRemove: (id: string) => void
+  /** The plan's link cap is reached, so the add form is replaced by a prompt. */
+  addDisabled?: boolean
 }) {
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
@@ -39,6 +42,7 @@ export function LinksEditor({
         {items.length === 0 ? <li className="empty-panel">No links yet. Add one below.</li> : null}
       </ul>
 
+      {addDisabled ? null : (
       <form className="add-form" onSubmit={submit}>
         <input
           className="input"
@@ -57,6 +61,7 @@ export function LinksEditor({
           Add link
         </button>
       </form>
+      )}
     </>
   )
 }

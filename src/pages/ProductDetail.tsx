@@ -13,7 +13,10 @@ import {
 } from 'lucide-react'
 import CheckoutDialog from '../components/CheckoutDialog'
 import InstallBanner from '../components/InstallBanner'
+import UpgradePrompt from '../components/UpgradePrompt'
+import { canSellDirectly } from '../lib/plans'
 import { fetchProduct, recordPageEvent } from '../lib/api'
+import type { Plan } from '../auth'
 import { startDownload, savedOrderToken } from '../lib/download'
 import { money } from '../lib/payments'
 import { formatBytes, hostOf, priceLabel, useProfile, type Product } from '../store'
@@ -42,6 +45,8 @@ export default function ProductDetail() {
   const [product, setProduct] = useState<Product | null>(null)
   const [pageId, setPageId] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
+  // The owner's plan decides whether this page may take payment at all.
+  const [plan, setPlan] = useState<Plan>('free')
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -54,6 +59,7 @@ export default function ProductDetail() {
     let alive = true
     setProduct(null)
     setMissing(false)
+    setPlan('free')
 
     // The demo store answers when there is no backend.
     const localProduct = local.profile.products.find(
@@ -69,6 +75,7 @@ export default function ProductDetail() {
         if (found) {
           setProduct(found.product)
           setPageId(found.pageId)
+          setPlan(found.plan)
           setToken(savedOrderToken(found.product.id))
         } else if (localProduct) {
           setProduct(localProduct)
@@ -134,6 +141,7 @@ export default function ProductDetail() {
   const active = gallery[Math.min(shot, gallery.length - 1)]
   const owned = Boolean(token)
   const external = product.fulfilment === 'external' && Boolean(product.externalUrl)
+  const selling = canSellDirectly(plan)
   const action = product.isFree ? 'Download free' : owned ? 'Download' : `Buy ${priceLabel(product)}`
 
   return (
@@ -212,6 +220,12 @@ export default function ProductDetail() {
                 {busy ? 'Preparing…' : owned && !product.isFree ? 'Download' : product.ctaText || action}
                 <Download size={16} />
               </button>
+            ) : !selling ? (
+              <UpgradePrompt
+                title="Checkout isn't open on this page"
+                note={`@${username} is on Leenkr's Free plan, so products here link out instead of taking payment. Direct selling starts on Pro.`}
+                cta={false}
+              />
             ) : (
               <button type="button" className="btn" onClick={() => setCheckout(true)}>
                 {product.ctaText || 'Buy now'} · {money(product.price, product.currency)}
@@ -231,6 +245,10 @@ export default function ProductDetail() {
             <p className="detail-guard">
               <ArrowUpRight size={13} /> This product is delivered on another site. Leenkr does not take
               payment for it.
+            </p>
+          ) : !selling ? (
+            <p className="detail-guard">
+              <Lock size={13} /> This page has no checkout yet, so nothing here can be bought on Leenkr.
             </p>
           ) : (
             <p className="detail-guard">

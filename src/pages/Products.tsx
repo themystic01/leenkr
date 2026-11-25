@@ -1,14 +1,25 @@
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Plus, Sparkles, Trash2 } from 'lucide-react'
 import ProductDialog from '../components/ProductDialog'
+import UpgradePrompt from '../components/UpgradePrompt'
+import { useSession } from '../auth'
+import { PLAN_LABELS, PLAN_LIMITS } from '../lib/plans'
 import { formatBytes, hostOf, priceLabel, useProfile, type Product } from '../store'
 
 export default function Products() {
   const { profile, save } = useProfile()
+  const { session } = useSession()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
 
+  const plan = session?.plan ?? 'free'
+  const limit = PLAN_LIMITS[plan].products
+  const atCap = profile.products.length >= limit
+  const higherPlan = plan !== 'creator'
+
   const openNew = () => {
+    if (atCap) return
     setEditing(null)
     setOpen(true)
   }
@@ -45,18 +56,42 @@ export default function Products() {
           </p>
         </div>
         <div className="head-actions">
-          <button type="button" className="btn" onClick={openNew}>
-            <Plus size={16} />
-            New product
-          </button>
+          {atCap ? (
+            higherPlan ? (
+              <Link className="btn" to="/#pricing">
+                <Sparkles size={16} />
+                Upgrade for more
+              </Link>
+            ) : null
+          ) : (
+            <button type="button" className="btn" onClick={openNew}>
+              <Plus size={16} />
+              New product
+            </button>
+          )}
         </div>
       </header>
+
+      {atCap ? (
+        <UpgradePrompt
+          title={`${PLAN_LABELS[plan]} plan limit reached — ${limit} products`}
+          note={
+            plan === 'creator'
+              ? 'Fifty products is the largest catalogue on Leenkr today. Remove one to make room for another.'
+              : plan === 'pro'
+                ? 'Creator lifts the cap to 50 products and is $9/month (₦13,500). Everything you have now stays live.'
+                : 'Pro lifts the cap to 10 products and is $4/month (₦6,000); Creator lifts it to 50 at $9/month.'
+          }
+          cta={higherPlan}
+        />
+      ) : null}
 
       <div className="card">
         <div className="card-head">
           <h2 className="card-title">Listed products</h2>
           <span className="card-note">
-            {profile.products.length} {profile.products.length === 1 ? 'product' : 'products'}
+            {profile.products.length} of {limit}{' '}
+            {profile.products.length === 1 ? 'product' : 'products'}
           </span>
         </div>
 

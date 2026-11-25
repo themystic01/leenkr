@@ -7,6 +7,7 @@ import type {
   Product,
   Profile,
 } from '../store'
+import type { Plan } from '../auth'
 import { backend } from './supabase'
 
 /** A page as the database holds it, shaped like the studio's Profile. */
@@ -170,19 +171,25 @@ export async function fetchMyPage(userId: string): Promise<PublicPage | null> {
 export async function fetchProduct(
   username: string,
   slug: string,
-): Promise<{ pageId: string; product: Product } | null> {
+): Promise<{ pageId: string; product: Product; plan: Plan } | null> {
   const db = backend
   if (!db) return null
 
   const { data: page } = await db
     .from('pages')
-    .select('id, published')
+    .select('id, published, owner_id')
     .eq('username', username.trim().toLowerCase())
     .maybeSingle()
 
   if (!page) return null
 
   const pageId = (page as { id: string }).id
+  // Whether the owner can take payment is an entitlement, so the public page
+  // asks the database too: a Free page never shows a Buy button.
+  const { data: planRow } = await db.rpc('account_plan', {
+    p_owner: (page as { owner_id: string }).owner_id,
+  })
+  const plan: Plan = planRow === 'pro' || planRow === 'creator' ? planRow : 'free'
   // Slug is the public address; an older product may only have its id.
   const { data, error } = await db
     .from('page_products')
@@ -192,7 +199,7 @@ export async function fetchProduct(
     .maybeSingle()
 
   if (error || !data) return null
-  return { pageId: (page as { id: string }).id, product: toProduct(data as ProductRow) }
+  return { pageId, product: toProduct(data as ProductRow), plan }
 }
 
 export async function isHandleAvailable(handle: string): Promise<boolean> {
