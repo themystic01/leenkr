@@ -14,7 +14,7 @@ const PLANS = [
     features: [
       '6 products',
       '10 links',
-      'Products link to your checkout elsewhere',
+      'Product cards link to your own checkout',
       'Page inbox, profile and appearance',
     ],
     featured: false,
@@ -23,21 +23,16 @@ const PLANS = [
     name: 'Pro',
     amount: '$4',
     cadence: '₦6,000 a month',
-    blurb: 'Take the money on the page instead of sending people away.',
-    features: [
-      '10 products',
-      'Unlimited links',
-      'Sell directly on Leenkr',
-      'Checkout, file delivery and earnings',
-    ],
+    blurb: 'Room for a bigger catalogue and links that never run out.',
+    features: ['10 products', 'Unlimited links', 'Everything in Free'],
     featured: true,
   },
   {
     name: 'Creator',
     amount: '$9',
     cadence: '₦13,500 a month',
-    blurb: 'For a catalogue that keeps growing and a shop that has to keep up.',
-    features: ['50 products', 'Unlimited links', 'Sell directly on Leenkr', 'Everything in Pro'],
+    blurb: 'For a catalogue that keeps growing and a page that has to keep up.',
+    features: ['50 products', 'Unlimited links', 'Up to five pages', 'Everything in Pro'],
     featured: false,
   },
 ]
@@ -46,10 +41,10 @@ function PricingSection() {
   return (
     <section className="mk-section mk-pricing" id="pricing">
       <p className="mk-kicker">Pricing</p>
-      <h2 className="mk-h2">Start free. Pay when you start selling.</h2>
+      <h2 className="mk-h2">Start free. Upgrade when the catalogue grows.</h2>
       <p className="mk-section-lede">
-        Every page begins on Free with six products and ten links. Pro and Creator add room, and the checkout
-        itself — selling directly on Leenkr is a paid-plan feature.
+        Every page begins on Free with six products and ten links. Pro and Creator add room for more —
+        nothing else is held back behind a paid plan.
       </p>
 
       <div className="mk-price-grid">
@@ -106,8 +101,8 @@ export default function Marketing() {
           </div>
 
           <p className="mk-lede">
-            Leenkr turns a long bio link into a page that sells: your products with real prices, your writing
-            and videos, and a way to reach you — one section at a time.
+            Leenkr turns a long bio link into one page: your products with real prices, your writing and
+            videos, and a way to reach you — one section at a time.
           </p>
 
           <form

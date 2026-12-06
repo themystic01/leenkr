@@ -36,7 +36,7 @@ const RESERVED = new Set([
 ])
 
 const SECTIONS = [
-  { key: 'products', label: 'Products', copy: 'Digital downloads with a price and a button.', icon: Package },
+  { key: 'products', label: 'Products', copy: 'Your work, priced, with a link to where it lives.', icon: Package },
   { key: 'links', label: 'Links', copy: 'Writing, videos, press — anything worth a click.', icon: Link2 },
   { key: 'connect', label: 'Connect', copy: 'Email, bookings, newsletter or a collab request.', icon: Send },
 ] as const

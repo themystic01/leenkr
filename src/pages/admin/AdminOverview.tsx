@@ -3,26 +3,31 @@ import { ArrowUpRight, ShieldCheck } from 'lucide-react'
 import { usePageTitle } from '../../lib/title'
 import {
   adminStats,
-  listAdminOrders,
-  money,
+  listAdminPages,
   when,
-  type AdminOrderRow,
+  type AdminPageRow,
   type AdminStats,
 } from '../../lib/admin'
+
+function statePill(row: AdminPageRow) {
+  if (row.suspendedAt) return { label: 'Suspended', className: 'pill' }
+  if (row.published) return { label: 'Live', className: 'pill live' }
+  return { label: 'Draft', className: 'pill' }
+}
 
 export default function AdminOverview() {
   usePageTitle('Admin · Leenkr')
   const [stats, setStats] = useState<AdminStats | null>(null)
-  const [orders, setOrders] = useState<AdminOrderRow[]>([])
+  const [recent, setRecent] = useState<AdminPageRow[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
     let alive = true
-    Promise.all([adminStats(), listAdminOrders({ limit: 6 })])
-      .then(([nextStats, recent]) => {
+    Promise.all([adminStats(), listAdminPages({ limit: 6 })])
+      .then(([nextStats, pages]) => {
         if (!alive) return
         setStats(nextStats)
-        setOrders(recent.rows)
+        setRecent(pages.rows)
       })
       .catch((problem: Error) => alive && setError(problem.message))
     return () => {
@@ -36,7 +41,7 @@ export default function AdminOverview() {
         <div>
           <p className="eyebrow">Operators</p>
           <h1 className="page-title">Overview</h1>
-          <p className="page-sub">Creators, sales and payouts across Leenkr.</p>
+          <p className="page-sub">Creators, pages and catalogues across Leenkr.</p>
         </div>
         <span className="pill live">
           <ShieldCheck size={13} /> Admin
@@ -63,79 +68,51 @@ export default function AdminOverview() {
           </p>
         </div>
         <div className="stat">
-          <span className="stat-label">Paid orders</span>
-          <p className="stat-value">{stats?.paidOrders ?? '—'}</p>
-          <p className="stat-hint">{stats ? `${stats.last7Orders} in the last 7 days` : 'Loading'}</p>
+          <span className="stat-label">Products</span>
+          <p className="stat-value">{stats?.products ?? '—'}</p>
+          <p className="stat-hint">Cards listed across every page</p>
         </div>
         <div className="stat">
-          <span className="stat-label">Gross sales</span>
-          <p className="stat-value">{stats ? money(stats.gross) : '—'}</p>
-          <p className="stat-hint">
-            {stats ? `${money(stats.platformFees)} platform fees` : 'Loading'}
-          </p>
+          <span className="stat-label">Verified</span>
+          <p className="stat-value">{stats?.verified ?? '—'}</p>
+          <p className="stat-hint">Pages carrying the badge</p>
         </div>
       </div>
 
       <section className="card">
         <div className="card-head">
-          <h2 className="card-title">Money in flight</h2>
-          <span className="card-note">{stats?.last7Orders ?? 0} orders this week</span>
-        </div>
-        <dl className="admin-money">
-          <div>
-            <dt>Last 7 days</dt>
-            <dd>{stats ? money(stats.last7Gross) : '—'}</dd>
-          </div>
-          <div>
-            <dt>Pending payouts</dt>
-            <dd>{stats?.pendingPayouts ?? '—'}</dd>
-          </div>
-          <div>
-            <dt>Awaiting transfer</dt>
-            <dd>{stats ? money(stats.pendingPayoutAmount) : '—'}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="card admin-recent">
-        <div className="card-head">
-          <h2 className="card-title">Recent orders</h2>
-          <a className="btn ghost sm" href="/admin/orders">
-            All orders <ArrowUpRight size={15} />
+          <h2 className="card-title">Recent pages</h2>
+          <a className="btn ghost sm" href="/admin/creators">
+            All creators <ArrowUpRight size={15} />
           </a>
         </div>
 
-        {orders.length === 0 && !error ? (
-          <p className="empty-panel">No orders yet.</p>
+        {recent.length === 0 && !error ? (
+          <p className="empty-panel">No pages yet.</p>
         ) : (
           <ul className="admin-list">
-            {orders.map((order) => (
-              <li className="admin-row order" key={order.id}>
-                <div className="admin-who">
-                  <p className="admin-name">{order.productTitle}</p>
-                  <p className="admin-meta">
-                    @{order.creatorUsername} · {order.reference}
-                  </p>
-                </div>
-                <div className="admin-who">
-                  <p className="admin-name small">{order.buyerEmail}</p>
-                  <p className="admin-meta">{when(order.createdAt)}</p>
-                </div>
-                <dl className="admin-figures">
-                  <div>
-                    <dt>Paid</dt>
-                    <dd>{money(order.amount, order.currency)}</dd>
+            {recent.map((row) => {
+              const pill = statePill(row)
+              return (
+                <li className="admin-row" key={row.id}>
+                  <div className="admin-who">
+                    <p className="admin-name">{row.name || row.username}</p>
+                    <p className="admin-meta">@{row.username}</p>
                   </div>
-                  <div>
-                    <dt>Net</dt>
-                    <dd>{money(order.creatorNet, order.currency)}</dd>
-                  </div>
-                </dl>
-                <span className={order.status === 'paid' ? 'pill live' : 'pill'}>
-                  {order.status}
-                </span>
-              </li>
-            ))}
+                  <span className={pill.className}>{pill.label}</span>
+                  <dl className="admin-figures">
+                    <div>
+                      <dt>Products</dt>
+                      <dd>{row.products}</dd>
+                    </div>
+                    <div>
+                      <dt>Joined</dt>
+                      <dd>{when(row.createdAt)}</dd>
+                    </div>
+                  </dl>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>

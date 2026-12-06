@@ -1,11 +1,11 @@
 import {
   BadgeCheck,
   ChartLine,
-  CreditCard,
   Globe,
   Inbox,
   LayoutTemplate,
   Link2,
+  Package,
   Smartphone,
 } from 'lucide-react'
 import { CloseBand, MarketingLayout, PageHero, PageSection } from '../../components/marketing/SiteChrome'
@@ -13,9 +13,9 @@ import { usePageTitle } from '../../lib/title'
 
 const FEATURES = [
   {
-    icon: CreditCard,
-    title: 'Product cards that sell',
-    copy: 'Image, name, price and a button that goes wherever you already check out. Six products and ten links on Free; ten products and unlimited links on Pro; fifty products and unlimited links on Creator.',
+    icon: Package,
+    title: 'Product cards that link out',
+    copy: 'Image, name, price and a button that opens wherever the product already lives. Six products and ten links on Free; ten products and unlimited links on Pro; fifty products and unlimited links on Creator.',
   },
   {
     icon: Link2,
@@ -69,7 +69,7 @@ export default function Features() {
               without a second app.
             </>
           }
-          lede="Two tabs, not four: what you sell, and what you write. Everything below ships in the studio today — no waiting list, no add-on pricing."
+          lede="Two tabs, not four: what you make, and what you write. Everything below ships in the studio today — no waiting list, no add-on pricing."
         />
 
         <PageSection kicker="On the public page" title="What a visitor gets">

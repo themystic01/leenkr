@@ -7,7 +7,6 @@ import type {
   Product,
   Profile,
 } from '../store'
-import type { Plan } from '../auth'
 import { backend } from './supabase'
 
 /** A page as the database holds it, shaped like the studio's Profile. */
@@ -32,7 +31,6 @@ type PageRow = {
 type SocialRow = { id: string; platform: PlatformKey; handle: string }
 type ProductRow = {
   id: string
-  slug: string | null
   title: string
   category: string
   price: number | string
@@ -41,29 +39,21 @@ type ProductRow = {
   cta_text: string
   description: string
   image_url: string | null
-  images: string[] | null
-  fulfilment: string | null
   external_url: string | null
-  file_name: string | null
-  file_size: number | string | null
-  file_type: string | null
-  purchase_count: number
+  // Older rows were written before external_url existed and only have this one.
+  url: string | null
 }
-type FileRow = { product_id: string; file_key: string }
 type LinkRow = { id: string; title: string; url: string }
 type ConnectRow = { id: string; kind: ConnectKind; label: string; value: string }
 
 export type EventTarget = 'link' | 'product' | 'connect' | 'social'
 
-// Public reads must never ask for the private storage key, so both paths select
-// this list and the owner's key comes from product_files separately.
 const PRODUCT_COLUMNS =
-  'id, slug, title, category, price, currency, is_free, cta_text, description, image_url, images, fulfilment, external_url, file_name, file_size, file_type, purchase_count'
+  'id, title, category, price, currency, is_free, cta_text, description, image_url, external_url, url'
 
-function toProduct(row: ProductRow, fileKey: string | null = null): Product {
+function toProduct(row: ProductRow): Product {
   return {
     id: row.id,
-    slug: row.slug || row.id,
     title: row.title,
     category: row.category,
     price: Number(row.price),
@@ -72,14 +62,7 @@ function toProduct(row: ProductRow, fileKey: string | null = null): Product {
     ctaText: row.cta_text,
     description: row.description,
     image: row.image_url,
-    images: row.images ?? [],
-    fulfilment: row.fulfilment === 'external' ? 'external' : 'default',
-    externalUrl: row.external_url,
-    fileName: row.file_name,
-    fileSize: row.file_size === null ? null : Number(row.file_size),
-    fileType: row.file_type,
-    fileKey,
-    purchases: row.purchase_count ?? 0,
+    externalUrl: row.external_url || row.url || null,
   }
 }
 
@@ -89,9 +72,7 @@ function toProfile(
   products: ProductRow[],
   links: LinkRow[],
   connects: ConnectRow[],
-  files: FileRow[] = [],
 ): Profile {
-  const keys = new Map(files.map((file) => [file.product_id, file.file_key]))
   return {
     name: page.name,
     username: page.username,
@@ -99,7 +80,7 @@ function toProfile(
     bio: page.bio,
     photo: page.photo_url,
     socials: socials.map((row) => ({ id: row.id, platform: row.platform, handle: row.handle })),
-    products: products.map((row) => toProduct(row, keys.get(row.id) ?? null)),
+    products: products.map(toProduct),
     links: links.map<LinkItem>((row) => ({ id: row.id, title: row.title, url: row.url })),
     connects: connects.map<ConnectItem>((row) => ({
       id: row.id,
@@ -117,16 +98,13 @@ function toProfile(
   }
 }
 
-async function hydrate(page: PageRow, withFiles: boolean): Promise<PublicPage> {
+async function hydrate(page: PageRow): Promise<PublicPage> {
   const db = backend!
-  const [socials, products, links, connects, files] = await Promise.all([
+  const [socials, products, links, connects] = await Promise.all([
     db.from('page_socials').select('id, platform, handle').eq('page_id', page.id).order('position'),
     db.from('page_products').select(PRODUCT_COLUMNS).eq('page_id', page.id).order('position'),
     db.from('page_links').select('id, title, url').eq('page_id', page.id).order('position'),
     db.from('page_connects').select('id, kind, label, value').eq('page_id', page.id).order('position'),
-    withFiles
-      ? db.from('product_files').select('product_id, file_key').eq('page_id', page.id)
-      : Promise.resolve({ data: [] }),
   ])
 
   return {
@@ -137,7 +115,6 @@ async function hydrate(page: PageRow, withFiles: boolean): Promise<PublicPage> {
       (products.data ?? []) as ProductRow[],
       (links.data ?? []) as LinkRow[],
       (connects.data ?? []) as ConnectRow[],
-      (files.data ?? []) as FileRow[],
     ),
   }
 }
@@ -154,7 +131,7 @@ export async function fetchPublicPage(username: string): Promise<PublicPage | nu
     .maybeSingle()
 
   if (error || !data) return null
-  return hydrate(data as PageRow, false)
+  return hydrate(data as PageRow)
 }
 
 /** Reads the signed-in creator's own page, draft included. */
@@ -164,42 +141,7 @@ export async function fetchMyPage(userId: string): Promise<PublicPage | null> {
 
   const { data, error } = await db.from('pages').select('*').eq('owner_id', userId).maybeSingle()
   if (error || !data) return null
-  return hydrate(data as PageRow, true)
-}
-
-/** One product on a published page, found by its handle and slug. */
-export async function fetchProduct(
-  username: string,
-  slug: string,
-): Promise<{ pageId: string; product: Product; plan: Plan } | null> {
-  const db = backend
-  if (!db) return null
-
-  const { data: page } = await db
-    .from('pages')
-    .select('id, published, owner_id')
-    .eq('username', username.trim().toLowerCase())
-    .maybeSingle()
-
-  if (!page) return null
-
-  const pageId = (page as { id: string }).id
-  // Whether the owner can take payment is an entitlement, so the public page
-  // asks the database too: a Free page never shows a Buy button.
-  const { data: planRow } = await db.rpc('account_plan', {
-    p_owner: (page as { owner_id: string }).owner_id,
-  })
-  const plan: Plan = planRow === 'pro' || planRow === 'creator' ? planRow : 'free'
-  // Slug is the public address; an older product may only have its id.
-  const { data, error } = await db
-    .from('page_products')
-    .select(PRODUCT_COLUMNS)
-    .eq('page_id', pageId)
-    .eq(UUID.test(slug) ? 'id' : 'slug', slug)
-    .maybeSingle()
-
-  if (error || !data) return null
-  return { pageId, product: toProduct(data as ProductRow), plan }
+  return hydrate(data as PageRow)
 }
 
 export async function isHandleAvailable(handle: string): Promise<boolean> {
@@ -233,7 +175,6 @@ function productFields(pageId: string, product: Product, position: number) {
   return {
     id: product.id,
     page_id: pageId,
-    slug: product.slug,
     title: product.title,
     category: product.category,
     price: product.isFree ? 0 : product.price,
@@ -242,18 +183,13 @@ function productFields(pageId: string, product: Product, position: number) {
     cta_text: product.ctaText,
     description: product.description,
     image_url: product.image,
-    images: product.images,
-    fulfilment: product.fulfilment,
     external_url: product.externalUrl,
-    file_name: product.fileName,
-    file_size: product.fileSize,
-    file_type: product.fileType,
     position,
   }
 }
 
 // The studio edits whole lists at once. Products are upserted by id instead of
-// recreated, because orders and stored files point at those ids.
+// recreated, because click events point at those ids.
 async function writeContent(pageId: string, profile: Profile): Promise<string | null> {
   const db = backend!
 
@@ -315,26 +251,6 @@ async function writeContent(pageId: string, profile: Profile): Promise<string | 
     if (error) return error.message
   }
 
-  // The private storage keys live in their own table so public reads never see them.
-  const { error: fileClearError } = await db.from('product_files').delete().eq('page_id', pageId)
-  if (fileClearError) return fileClearError.message
-
-  const fileRows = profile.products
-    .filter((product) => product.fileKey && UUID.test(product.id))
-    .map((product) => ({
-      product_id: product.id,
-      page_id: pageId,
-      file_key: product.fileKey as string,
-      file_name: product.fileName ?? 'download',
-      file_size: product.fileSize ?? 0,
-      file_type: product.fileType,
-    }))
-
-  if (fileRows.length > 0) {
-    const { error } = await db.from('product_files').insert(fileRows)
-    if (error) return error.message
-  }
-
   return null
 }
 
@@ -375,246 +291,6 @@ export async function savePage(pageId: string, profile: Profile): Promise<string
   const { error } = await db.from('pages').update(pageFields(profile)).eq('id', pageId)
   if (error) return writeError(error)
   return writeContent(pageId, profile)
-}
-
-/* ------------------------------- checkout -------------------------------- */
-
-export type Purchase =
-  | {
-      ok: true
-      orderId: string
-      reference: string
-      token: string
-      amount: number
-      currency: Currency
-    }
-  | { ok: false; error: string }
-
-/**
- * Records a completed payment. The database computes the fees from the product
- * price, so the browser can never name its own total, and it hands back the
- * download token that unlocks the file.
- */
-export async function purchaseProduct(
-  productId: string,
-  email: string,
-  name: string,
-  provider: string,
-): Promise<Purchase> {
-  const db = backend
-  if (!db) return { ok: false, error: 'No backend configured.' }
-
-  const { data, error } = await db.rpc('purchase_product', {
-    p_product: productId,
-    p_email: email.trim(),
-    p_name: name.trim() || null,
-    p_provider: provider,
-  })
-  if (error) return { ok: false, error: error.message }
-
-  const result = data as {
-    error?: string
-    order_id?: string
-    reference?: string
-    download_token?: string
-    amount?: number
-    currency?: Currency
-  }
-  if (result.error || !result.order_id || !result.download_token) {
-    return { ok: false, error: result.error ?? 'Could not complete the purchase.' }
-  }
-
-  return {
-    ok: true,
-    orderId: result.order_id,
-    reference: result.reference ?? '',
-    token: result.download_token,
-    amount: Number(result.amount ?? 0),
-    currency: (result.currency ?? 'NGN') as Currency,
-  }
-}
-
-/* -------------------------------- earnings -------------------------------- */
-
-export type OrderRow = {
-  id: string
-  productId: string
-  productTitle: string
-  buyerEmail: string
-  amount: number
-  currency: Currency
-  platformFee: number
-  gatewayFee: number
-  creatorNet: number
-  status: string
-  reference: string
-  createdAt: string
-}
-
-export type PayoutRow = {
-  id: string
-  amount: number
-  currency: Currency
-  status: string
-  reference: string
-  note: string | null
-  requestedAt: string
-  processedAt: string | null
-}
-
-export type PayoutAccount = {
-  id: string
-  bankCode: string
-  bankName: string
-  accountNumber: string
-  accountName: string
-}
-
-export type Earnings = {
-  orders: OrderRow[]
-  payouts: PayoutRow[]
-  account: PayoutAccount | null
-}
-
-/** Everything the earnings screen needs: sales, withdrawals and where money lands. */
-export async function fetchEarnings(userId: string): Promise<Earnings | null> {
-  const db = backend
-  if (!db) return null
-
-  const [orders, payouts, accounts] = await Promise.all([
-    db
-      .from('page_orders')
-      .select(
-        'id, product_id, buyer_email, amount, currency, platform_fee, gateway_fee, creator_net, status, reference, created_at, page_products(title)',
-      )
-      .order('created_at', { ascending: false })
-      .limit(200),
-    db
-      .from('payouts')
-      .select('id, amount, currency, status, reference, note, requested_at, processed_at')
-      .order('requested_at', { ascending: false })
-      .limit(50),
-    db
-      .from('payout_accounts')
-      .select('id, bank_code, bank_name, account_number, account_name')
-      .eq('owner_id', userId)
-      .limit(1),
-  ])
-
-  const orderRows = (orders.data ?? []) as unknown as Array<{
-    id: string
-    product_id: string
-    buyer_email: string
-    amount: number | string
-    currency: Currency
-    platform_fee: number | string
-    gateway_fee: number | string
-    creator_net: number | string
-    status: string
-    reference: string
-    created_at: string
-    page_products: { title: string } | { title: string }[] | null
-  }>
-
-  const payoutRows = (payouts.data ?? []) as Array<{
-    id: string
-    amount: number | string
-    currency: Currency
-    status: string
-    reference: string
-    note: string | null
-    requested_at: string
-    processed_at: string | null
-  }>
-
-  const accountRow = (accounts.data ?? [])[0] as
-    | {
-        id: string
-        bank_code: string
-        bank_name: string
-        account_number: string
-        account_name: string
-      }
-    | undefined
-
-  return {
-    orders: orderRows.map((row) => {
-      const product = Array.isArray(row.page_products) ? row.page_products[0] : row.page_products
-      return {
-        id: row.id,
-        productId: row.product_id,
-        productTitle: product?.title ?? 'Product',
-        buyerEmail: row.buyer_email,
-        amount: Number(row.amount),
-        currency: row.currency,
-        platformFee: Number(row.platform_fee),
-        gatewayFee: Number(row.gateway_fee),
-        creatorNet: Number(row.creator_net),
-        status: row.status,
-        reference: row.reference,
-        createdAt: row.created_at,
-      }
-    }),
-    payouts: payoutRows.map((row) => ({
-      id: row.id,
-      amount: Number(row.amount),
-      currency: row.currency,
-      status: row.status,
-      reference: row.reference,
-      note: row.note,
-      requestedAt: row.requested_at,
-      processedAt: row.processed_at,
-    })),
-    account: accountRow
-      ? {
-          id: accountRow.id,
-          bankCode: accountRow.bank_code,
-          bankName: accountRow.bank_name,
-          accountNumber: accountRow.account_number,
-          accountName: accountRow.account_name,
-        }
-      : null,
-  }
-}
-
-export async function savePayoutAccount(
-  userId: string,
-  input: { bankCode: string; bankName: string; accountNumber: string; accountName: string },
-): Promise<string | null> {
-  const db = backend
-  if (!db) return 'No backend configured.'
-
-  const { error } = await db.from('payout_accounts').upsert(
-    {
-      owner_id: userId,
-      bank_code: input.bankCode,
-      bank_name: input.bankName,
-      account_number: input.accountNumber.replace(/\s+/g, ''),
-      account_name: input.accountName,
-      is_default: true,
-    },
-    { onConflict: 'id' },
-  )
-  return error?.message ?? null
-}
-
-export async function requestPayout(
-  accountId: string | null,
-  amount: number,
-  note: string,
-): Promise<{ ok: true; reference: string } | { ok: false; error: string }> {
-  const db = backend
-  if (!db) return { ok: false, error: 'No backend configured.' }
-
-  const { data, error } = await db.rpc('request_payout', {
-    p_account: accountId,
-    p_amount: amount,
-    p_note: note,
-  })
-  if (error) return { ok: false, error: error.message }
-  const result = data as { error?: string; reference?: string }
-  if (result.error) return { ok: false, error: result.error }
-  return { ok: true, reference: result.reference ?? '' }
 }
 
 function device(): 'mobile' | 'desktop' | 'tablet' {

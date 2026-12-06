@@ -1,52 +1,27 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import {
-  Check,
-  FileArchive,
-  ImagePlus,
-  Loader2,
-  Package,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react'
+import { Check, ImagePlus, Package, Trash2, X } from 'lucide-react'
 import { downscaleImage } from '../lib/image'
-import { MAX_FILE_BYTES, StorageUnavailable, uploadProductFile } from '../lib/storage'
 import {
   CURRENCIES,
-  FULFILMENTS,
   PRODUCT_CATEGORIES,
   formatAmount,
-  formatBytes,
-  slugify,
-  uniqueSlug,
   useProfile,
   type Currency,
-  type Fulfilment,
   type Product,
 } from '../store'
-
-const MAX_GALLERY = 4
 
 function blankProduct(currency: Currency): Product {
   return {
     id: crypto.randomUUID(),
-    slug: '',
     title: '',
     category: 'Design Assets',
     price: 0,
     currency,
     isFree: false,
-    ctaText: 'Download',
+    ctaText: 'Get it',
     description: '',
     image: null,
-    images: [],
-    fulfilment: 'default',
     externalUrl: null,
-    fileName: null,
-    fileSize: null,
-    fileType: null,
-    fileKey: null,
-    purchases: 0,
   }
 }
 
@@ -70,15 +45,12 @@ type Props = {
 }
 
 export default function ProductDialog({ open, product, onClose, onSave }: Props) {
-  const { profile, pageId } = useProfile()
+  const { profile } = useProfile()
   const [draft, setDraft] = useState<Product>(() => product ?? blankProduct('NGN'))
   const [priceText, setPriceText] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [photoError, setPhotoError] = useState('')
-  const [fileError, setFileError] = useState('')
-  const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const galleryRef = useRef<HTMLInputElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -87,8 +59,6 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
     setPriceText(product && !product.isFree && product.price ? formatAmount(product.price) : '')
     setErrors({})
     setPhotoError('')
-    setFileError('')
-    setUploading(false)
     const timer = window.setTimeout(() => titleRef.current?.focus(), 30)
     return () => window.clearTimeout(timer)
   }, [open, product])
@@ -96,7 +66,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !uploading) onClose()
+      if (event.key === 'Escape') onClose()
     }
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -105,7 +75,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
       document.body.style.overflow = previousOverflow
       document.removeEventListener('keydown', onKey)
     }
-  }, [open, onClose, uploading])
+  }, [open, onClose])
 
   if (!open) return null
 
@@ -127,77 +97,14 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
     }
   }
 
-  const readGallery = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []).slice(0, MAX_GALLERY - draft.images.length)
-    if (files.length === 0) return
-    setPhotoError('')
-    const next: string[] = []
-    for (const file of files) {
-      if (!file.type.startsWith('image/')) {
-        setPhotoError('One of those files is not an image.')
-        continue
-      }
-      try {
-        next.push(await downscaleImage(file, 768))
-      } catch {
-        setPhotoError('One image could not be read.')
-      }
-    }
-    patch('images', [...draft.images, ...next].slice(0, MAX_GALLERY))
-    if (galleryRef.current) galleryRef.current.value = ''
-  }
-
-  const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setFileError('')
-    if (file.size > MAX_FILE_BYTES) {
-      setFileError('That file is larger than 512 MB.')
-      return
-    }
-
-    // Without a backend (or a saved page) there is nowhere to upload yet, so the
-    // demo store keeps the details only.
-    if (!pageId) {
-      patch('fileName', file.name)
-      patch('fileSize', file.size)
-      patch('fileType', file.type || 'application/octet-stream')
-      patch('fileKey', null)
-      return
-    }
-
-    setUploading(true)
-    try {
-      const uploaded = await uploadProductFile(file, pageId)
-      patch('fileName', uploaded.name)
-      patch('fileSize', uploaded.size)
-      patch('fileType', uploaded.type)
-      patch('fileKey', uploaded.key)
-    } catch (error) {
-      setFileError(
-        error instanceof StorageUnavailable
-          ? 'Uploads aren’t available right now. Try again in a moment.'
-          : error instanceof Error
-            ? error.message
-            : 'The upload failed.',
-      )
-    } finally {
-      setUploading(false)
-      if (fileRef.current) fileRef.current.value = ''
-    }
-  }
-
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const taken = profile.products
-      .filter((item) => item.id !== draft.id)
-      .map((item) => item.slug)
     const next: Product = {
       ...draft,
       title: draft.title.trim(),
-      ctaText: draft.ctaText.trim() || 'Download',
+      ctaText: draft.ctaText.trim() || 'Get it',
       description: draft.description.trim(),
-      slug: draft.slug.trim() || uniqueSlug(draft.title, taken),
+      externalUrl: draft.externalUrl?.trim() || null,
     }
 
     const found: Record<string, string> = {}
@@ -208,14 +115,10 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
       found.price = 'Enter a price, or mark the product free.'
     }
     if (!next.ctaText) found.ctaText = 'Add button text.'
-    if (next.fulfilment === 'external') {
-      if (!next.externalUrl) {
-        found.externalUrl = 'Add the link buyers should open.'
-      } else if (!/^https?:\/\/[^\s]+$/i.test(next.externalUrl)) {
-        found.externalUrl = 'Use a full link that starts with https://'
-      }
-    } else if (!next.fileName) {
-      found.file = 'Upload the digital file buyers get.'
+    if (!next.externalUrl) {
+      found.externalUrl = 'Add the link visitors should open.'
+    } else if (!/^https?:\/\/[^\s]+$/i.test(next.externalUrl)) {
+      found.externalUrl = 'Use a full link that starts with https://'
     }
 
     setErrors(found)
@@ -236,9 +139,9 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
             <Package size={18} />
           </span>
           <div>
-            <h2 id="product-dialog-title">{product ? 'Edit product' : 'New digital product'}</h2>
+            <h2 id="product-dialog-title">{product ? 'Edit product' : 'New product'}</h2>
             <p className="dialog-sub">
-              Sell the file here with Leenkr payments, or point the product at a link you already host.
+              A card on your page with a price and a button to wherever the product lives.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog">
@@ -257,7 +160,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
                 <button
                   type="button"
                   className="image-drop"
-                  onClick={() => fileRef.current !== null && document.getElementById('product-cover')?.click()}
+                  onClick={() => fileRef.current !== null && fileRef.current.click()}
                   aria-label={draft.image ? 'Replace cover image' : 'Upload cover image'}
                 >
                   {draft.image ? (
@@ -271,7 +174,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
                 </button>
                 <div className="image-actions">
                   <input
-                    id="product-cover"
+                    ref={fileRef}
                     type="file"
                     accept="image/*"
                     hidden
@@ -280,7 +183,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
                   <button
                     type="button"
                     className="btn ghost sm"
-                    onClick={() => document.getElementById('product-cover')?.click()}
+                    onClick={() => fileRef.current !== null && fileRef.current.click()}
                   >
                     {draft.image ? 'Replace' : 'Upload'}
                   </button>
@@ -297,43 +200,6 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
               {photoError ? <p className="field-error">{photoError}</p> : null}
             </div>
 
-            <div className="field">
-              <label>Gallery (optional)</label>
-              <div className="gallery-picker">
-                {draft.images.map((image, index) => (
-                  <span className="gallery-thumb" key={image.slice(-12) + index}>
-                    <img src={image} alt="" />
-                    <button
-                      type="button"
-                      onClick={() => patch('images', draft.images.filter((_, i) => i !== index))}
-                      aria-label="Remove gallery image"
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                ))}
-                {draft.images.length < MAX_GALLERY ? (
-                  <button
-                    type="button"
-                    className="gallery-add"
-                    onClick={() => galleryRef.current?.click()}
-                    aria-label="Add gallery images"
-                  >
-                    <ImagePlus size={16} />
-                  </button>
-                ) : null}
-                <input
-                  ref={galleryRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  hidden
-                  onChange={readGallery}
-                />
-              </div>
-              <span className="hint">Up to {MAX_GALLERY} extra shots of what is inside.</span>
-            </div>
-
             <div className="field-grid">
               <div className="field">
                 <label htmlFor="product-title">
@@ -346,14 +212,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
                   className="input"
                   value={draft.title}
                   placeholder="Carousel Bundle"
-                  onChange={(event) => {
-                    const value = event.target.value
-                    patch('title', value)
-                    if (!draft.slug) {
-                      // The slug is only suggested, never forced.
-                      patch('slug', slugify(value))
-                    }
-                  }}
+                  onChange={(event) => patch('title', event.target.value)}
                 />
                 {errors.title ? <p className="field-error">{errors.title}</p> : null}
               </div>
@@ -380,94 +239,24 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
             </div>
 
             <div className="field">
-              <label>Where buyers get it</label>
-              <div className="switch" style={{ margin: 0 }} role="group" aria-label="Where buyers get it">
-                {FULFILMENTS.map((option) => (
-                  <button
-                    key={option.key}
-                    type="button"
-                    className="switch-item"
-                    aria-pressed={draft.fulfilment === option.key}
-                    onClick={() => {
-                      patch('fulfilment', option.key as Fulfilment)
-                      setErrors((current) => ({ ...current, file: '', externalUrl: '' }))
-                    }}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              <label htmlFor="product-external">
+                Product link
+                <span className="req" aria-hidden="true" />
+              </label>
+              <input
+                id="product-external"
+                className="input"
+                type="url"
+                autoComplete="off"
+                placeholder="https://gumroad.com/l/your-product"
+                value={draft.externalUrl ?? ''}
+                onChange={(event) => patch('externalUrl', event.target.value || null)}
+              />
               <span className="hint">
-                {FULFILMENTS.find((option) => option.key === draft.fulfilment)?.note}
+                Visitors are sent here to get the product. Leenkr takes no payment for it.
               </span>
+              {errors.externalUrl ? <p className="field-error">{errors.externalUrl}</p> : null}
             </div>
-
-            {draft.fulfilment === 'external' ? (
-              <div className="field">
-                <label htmlFor="product-external">
-                  Product link
-                  <span className="req" aria-hidden="true" />
-                </label>
-                <input
-                  id="product-external"
-                  className="input"
-                  type="url"
-                  autoComplete="off"
-                  placeholder="https://gumroad.com/l/your-product"
-                  value={draft.externalUrl ?? ''}
-                  onChange={(event) => patch('externalUrl', event.target.value.trim() || null)}
-                />
-                <span className="hint">
-                  Visitors are sent here. No file is needed and Leenkr takes no payment for this product.
-                </span>
-                {errors.externalUrl ? <p className="field-error">{errors.externalUrl}</p> : null}
-              </div>
-            ) : (
-              <div className="field">
-                <label htmlFor="product-file">
-                  Digital file
-                  <span className="req" aria-hidden="true" />
-                </label>
-                <input
-                  id="product-file"
-                  ref={fileRef}
-                  type="file"
-                  hidden
-                  onChange={onFile}
-                />
-                {draft.fileName ? (
-                  <div className="file-chip">
-                    <FileArchive size={16} />
-                    <span className="file-chip-main">
-                      <strong>{draft.fileName}</strong>
-                      <span className="hint">
-                        {formatBytes(draft.fileSize)}
-                        {draft.fileKey ? ' · stored privately' : ' · not uploaded yet'}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      onClick={() => document.getElementById('product-file')?.click()}
-                    >
-                      Replace
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="file-drop"
-                    onClick={() => document.getElementById('product-file')?.click()}
-                    disabled={uploading}
-                  >
-                    {uploading ? <Loader2 size={18} className="spin" /> : <Upload size={18} />}
-                    {uploading ? 'Uploading your file…' : 'Choose the file buyers download'}
-                  </button>
-                )}
-                {errors.file ? <p className="field-error">{errors.file}</p> : null}
-                {fileError ? <p className="field-error">{fileError}</p> : null}
-              </div>
-            )}
 
             <div className="field">
               <label htmlFor="product-price">
@@ -528,7 +317,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
                 id="product-cta"
                 className="input"
                 value={draft.ctaText}
-                placeholder="Buy now"
+                placeholder="Get it"
                 onChange={(event) => patch('ctaText', event.target.value)}
               />
               {errors.ctaText ? <p className="field-error">{errors.ctaText}</p> : null}
@@ -540,7 +329,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
                 id="product-description"
                 className="input"
                 value={draft.description}
-                placeholder="What is inside, who it is for, what they need to open it…"
+                placeholder="What it is, who it is for, what they get…"
                 onChange={(event) => patch('description', event.target.value)}
               />
             </div>
@@ -550,7 +339,7 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
             <button type="button" className="btn ghost" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn" disabled={uploading}>
+            <button type="submit" className="btn">
               <Check size={16} />
               Save product
             </button>

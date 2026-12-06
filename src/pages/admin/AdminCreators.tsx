@@ -4,7 +4,6 @@ import VerifiedBadge from '../../components/VerifiedBadge'
 import { usePageTitle } from '../../lib/title'
 import {
   listAdminPages,
-  money,
   setAdminPage,
   when,
   type AdminList,
@@ -170,14 +169,6 @@ export default function AdminCreators() {
                     <dd>{row.products}</dd>
                   </div>
                   <div>
-                    <dt>Sales</dt>
-                    <dd>{row.sales}</dd>
-                  </div>
-                  <div>
-                    <dt>GMV</dt>
-                    <dd>{money(row.gmv)}</dd>
-                  </div>
-                  <div>
                     <dt>Joined</dt>
                     <dd>{when(row.createdAt)}</dd>
                   </div>
@@ -245,8 +236,7 @@ export default function AdminCreators() {
                       />
                     </div>
                     <p className="admin-note">
-                      The public page stops resolving, and its downloads and checkout are
-                      refused, until you restore it.
+                      The public page stops resolving until you restore it.
                     </p>
                     <div className="admin-actions">
                       <button

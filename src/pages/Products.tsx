@@ -5,7 +5,7 @@ import ProductDialog from '../components/ProductDialog'
 import UpgradePrompt from '../components/UpgradePrompt'
 import { useSession } from '../auth'
 import { PLAN_LABELS, PLAN_LIMITS } from '../lib/plans'
-import { formatBytes, hostOf, priceLabel, useProfile, type Product } from '../store'
+import { hostOf, priceLabel, useProfile, type Product } from '../store'
 
 export default function Products() {
   const { profile, save } = useProfile()
@@ -51,8 +51,8 @@ export default function Products() {
           <p className="eyebrow">Your page · section one</p>
           <h1 className="page-title">Products</h1>
           <p className="page-sub">
-            Anything you sell — kits, downloads, paid work. Visitors only see this when the Products tab is
-            open.
+            Kits, templates, courses, paid work — each card carries a price and a link to where it
+            lives. Visitors only see this when the Products tab is open.
           </p>
         </div>
         <div className="head-actions">
@@ -118,12 +118,7 @@ export default function Products() {
                   <span className="item-title">{product.title}</span>
                   <span className="item-sub">
                     {product.category} · {priceLabel(product)} ·{' '}
-                    {product.fulfilment === 'external'
-                      ? `External · ${hostOf(product.externalUrl ?? '') || 'no link set'}`
-                      : product.fileName
-                        ? `${product.fileName}${product.fileSize ? ` (${formatBytes(product.fileSize)})` : ''}`
-                        : 'No file attached'}
-                    {product.purchases > 0 ? ` · ${product.purchases} sold` : ''}
+                    {product.externalUrl ? hostOf(product.externalUrl) : 'No link set'}
                   </span>
                 </span>
                 <button type="button" className="btn ghost sm" onClick={() => openEdit(product)}>

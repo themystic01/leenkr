@@ -33,15 +33,10 @@ export const PRODUCT_CATEGORIES = [
   'Other',
 ]
 
-// Where a product is delivered. `default` sells the uploaded file on Leenkr;
-// `external` sends buyers to a link the creator already hosts elsewhere.
-export type Fulfilment = 'default' | 'external'
-
-// A product is a real digital file, not a link to somewhere else. `fileKey` is
-// the private bucket key and is only ever read by the owner, never by visitors.
+// A product is a card on the page: what it is, what it costs, and where the
+// visitor goes to get it. Leenkr never takes the payment itself.
 export type Product = {
   id: string
-  slug: string
   title: string
   category: string
   price: number
@@ -50,57 +45,7 @@ export type Product = {
   ctaText: string
   description: string
   image: string | null
-  images: string[]
-  fulfilment: Fulfilment
   externalUrl: string | null
-  fileName: string | null
-  fileSize: number | null
-  fileType: string | null
-  fileKey: string | null
-  purchases: number
-}
-
-export const FULFILMENTS: { key: Fulfilment; label: string; note: string }[] = [
-  {
-    key: 'default',
-    label: 'Sell on Leenkr',
-    note: 'Upload the file. Buyers pay here and the download unlocks after payment.',
-  },
-  {
-    key: 'external',
-    label: 'External link',
-    note: 'The product lives somewhere else. Visitors get a button to that link.',
-  },
-]
-
-export function slugify(input: string) {
-  return input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48)
-}
-
-/** One stable slug per page: two products called "Kit" become kit and kit-2. */
-export function uniqueSlug(base: string, taken: string[]) {
-  const root = slugify(base) || 'product'
-  if (!taken.includes(root)) return root
-  let index = 2
-  while (taken.includes(`${root}-${index}`)) index += 1
-  return `${root}-${index}`
-}
-
-export function formatBytes(bytes: number | null) {
-  if (!bytes || bytes <= 0) return ''
-  const units = ['B', 'KB', 'MB', 'GB']
-  let value = bytes
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024
-    unit += 1
-  }
-  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
 const amountFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
@@ -218,27 +163,18 @@ const seed: Profile = {
   products: [
     {
       id: 'p1',
-      slug: 'creator-os-kit',
       title: 'Creator OS Kit',
       category: 'Templates',
       price: 18000,
       currency: 'NGN',
       isFree: false,
-      ctaText: 'Buy the kit',
+      ctaText: 'Get the kit',
       description: 'A Notion system for planning launches without the chaos.',
       image: null,
-      images: [],
-      fulfilment: 'default',
-      externalUrl: null,
-      fileName: 'creator-os-kit.zip',
-      fileSize: 4200000,
-      fileType: 'application/zip',
-      fileKey: null,
-      purchases: 34,
+      externalUrl: 'https://gumroad.com/l/creator-os-kit',
     },
     {
       id: 'p2',
-      slug: 'type-pairings-vol-1',
       title: 'Type Pairings Vol. 1',
       category: 'Design Assets',
       price: 7500,
@@ -247,34 +183,19 @@ const seed: Profile = {
       ctaText: 'Buy now',
       description: '42 heading and body combos that actually hold up.',
       image: null,
-      images: [],
-      fulfilment: 'default',
-      externalUrl: null,
-      fileName: 'type-pairings-vol-1.pdf',
-      fileSize: 8200000,
-      fileType: 'application/pdf',
-      fileKey: null,
-      purchases: 21,
+      externalUrl: 'https://gumroad.com/l/type-pairings',
     },
     {
       id: 'p3',
-      slug: 'portfolio-teardown',
       title: 'Portfolio Teardown',
       category: 'Courses',
       price: 0,
       currency: 'NGN',
       isFree: true,
-      ctaText: 'Download free',
+      ctaText: 'Watch free',
       description: 'A 40-minute video walkthrough of six real portfolios.',
       image: null,
-      images: [],
-      fulfilment: 'default',
-      externalUrl: null,
-      fileName: 'portfolio-teardown.mp4',
-      fileSize: 142000000,
-      fileType: 'video/mp4',
-      fileKey: null,
-      purchases: 0,
+      externalUrl: 'https://youtube.com/watch?v=portfolio-teardown',
     },
   ],
   links: [
@@ -346,7 +267,7 @@ function toProduct(raw: Record<string, unknown>, index: number): Product {
       typeof raw.isFree === 'boolean'
         ? raw.isFree
         : String(legacyPrice ?? '').toLowerCase() === 'free',
-    ctaText: typeof raw.ctaText === 'string' ? raw.ctaText : 'Download',
+    ctaText: typeof raw.ctaText === 'string' ? raw.ctaText : 'Get it',
     description:
       typeof raw.description === 'string'
         ? raw.description
@@ -354,18 +275,13 @@ function toProduct(raw: Record<string, unknown>, index: number): Product {
           ? raw.blurb
           : '',
     image: typeof raw.image === 'string' ? raw.image : null,
-    slug:
-      typeof raw.slug === 'string' && raw.slug
-        ? raw.slug
-        : slugify(typeof raw.title === 'string' ? raw.title : `product-${index}`),
-    images: Array.isArray(raw.images) ? (raw.images.filter((v) => typeof v === 'string') as string[]) : [],
-    fulfilment: raw.fulfilment === 'external' ? 'external' : 'default',
-    externalUrl: typeof raw.externalUrl === 'string' && raw.externalUrl ? raw.externalUrl : null,
-    fileName: typeof raw.fileName === 'string' ? raw.fileName : null,
-    fileSize: typeof raw.fileSize === 'number' ? raw.fileSize : null,
-    fileType: typeof raw.fileType === 'string' ? raw.fileType : null,
-    fileKey: typeof raw.fileKey === 'string' ? raw.fileKey : null,
-    purchases: typeof raw.purchases === 'number' ? raw.purchases : 0,
+    // Rows saved before external_url existed kept the destination in `url`.
+    externalUrl:
+      typeof raw.externalUrl === 'string' && raw.externalUrl
+        ? raw.externalUrl
+        : typeof raw.url === 'string' && raw.url
+          ? raw.url
+          : null,
   }
 }
 

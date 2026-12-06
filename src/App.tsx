@@ -3,7 +3,6 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, usePar
 import {
   ArrowLeft,
   ArrowUpRight,
-  Banknote,
   BarChart3,
   LayoutDashboard,
   Link2,
@@ -17,7 +16,6 @@ import {
   Shield,
   ShieldCheck,
   User,
-  Wallet,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -30,8 +28,6 @@ import Insight from './pages/Insight'
 import Overview from './pages/Overview'
 import ProfileEditor from './pages/ProfileEditor'
 import PublicProfile from './pages/PublicProfile'
-import ProductDetail from './pages/ProductDetail'
-import EarningsPage from './pages/Earnings'
 import Products from './pages/Products'
 import Links from './pages/Links'
 import Connect from './pages/Connect'
@@ -40,8 +36,6 @@ import SettingsPage from './pages/Settings'
 import Signup from './pages/Signup'
 import AdminOverview from './pages/admin/AdminOverview'
 import AdminCreators from './pages/admin/AdminCreators'
-import AdminOrders from './pages/admin/AdminOrders'
-import AdminPayouts from './pages/admin/AdminPayouts'
 import AdminVerifications from './pages/admin/AdminVerifications'
 import { useSession } from './auth'
 import { useIsAdmin } from './lib/admin'
@@ -256,7 +250,6 @@ function Shell() {
   const primary: NavItem[] = [
     { label: 'Overview', to: STUDIO, icon: LayoutDashboard },
     { label: 'Insight', to: `${STUDIO}/insight`, icon: BarChart3 },
-    { label: 'Earnings', to: `${STUDIO}/earnings`, icon: Wallet },
     { label: 'Profile', to: `${STUDIO}/profile`, icon: User },
     { label: 'Products', to: `${STUDIO}/products`, icon: Package, badge: profile.products.length },
     { label: 'Links', to: `${STUDIO}/links`, icon: Link2, badge: profile.links.length },
@@ -308,8 +301,6 @@ function AdminShell() {
     { label: 'Overview', to: ADMIN, icon: Shield },
     { label: 'Creators', to: `${ADMIN}/creators`, icon: User },
     { label: 'Verification', to: `${ADMIN}/verification`, icon: ShieldCheck },
-    { label: 'Orders', to: `${ADMIN}/orders`, icon: Wallet },
-    { label: 'Payouts', to: `${ADMIN}/payouts`, icon: Banknote },
   ]
 
   return (
@@ -428,7 +419,6 @@ export default function App() {
         <Route path="links" element={<Links />} />
         <Route path="connect" element={<Connect />} />
         <Route path="insight" element={<Insight />} />
-        <Route path="earnings" element={<EarningsPage />} />
         <Route path="verify" element={<Verify />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<DashboardFallback />} />
@@ -447,13 +437,10 @@ export default function App() {
         <Route index element={<AdminOverview />} />
         <Route path="creators" element={<AdminCreators />} />
         <Route path="verification" element={<AdminVerifications />} />
-        <Route path="orders" element={<AdminOrders />} />
-        <Route path="payouts" element={<AdminPayouts />} />
         <Route path="*" element={<Navigate to={ADMIN} replace />} />
       </Route>
 
       <Route path="/p/:username" element={<LegacyProfileRedirect />} />
-      <Route path="/:username/p/:slug" element={<ProductDetail />} />
       <Route path="/:username" element={<PublicProfile />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

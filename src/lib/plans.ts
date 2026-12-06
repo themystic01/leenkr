@@ -12,8 +12,3 @@ export const PLAN_LIMITS: Record<Plan, { products: number; links: number | null 
   pro: { products: 10, links: null },
   creator: { products: 50, links: null },
 }
-
-/** Only Pro and Creator take payment on Leenkr; Free links out instead. */
-export function canSellDirectly(plan: Plan) {
-  return plan !== 'free'
-}

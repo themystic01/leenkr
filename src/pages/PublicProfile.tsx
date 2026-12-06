@@ -11,20 +11,9 @@ import { fetchPublicPage, recordPageEvent, type EventTarget as ClickTarget } fro
 import { hasBackend } from '../lib/supabase'
 import { useSession } from '../auth'
 
-function ProductCard({
-  product,
-  href,
-  onOpen,
-}: {
-  product: Product
-  href: string
-  onOpen?: () => void
-}) {
+function ProductCard({ product, onOpen }: { product: Product; onOpen?: () => void }) {
   const [imageFailed, setImageFailed] = useState(false)
   const showImage = product.image && !imageFailed
-  // An external product is never sold or downloaded here, so its price and
-  // counts would be a lie; the host tells visitors where it actually lives.
-  const external = product.fulfilment === 'external'
 
   return (
     <article className="product-card">
@@ -45,10 +34,8 @@ function ProductCard({
         ) : null}
         {product.description ? <p>{product.description}</p> : null}
         <div className="product-foot">
-          <span className="price">
-            {external ? hostOf(product.externalUrl ?? '') || 'External link' : priceLabel(product)}
-          </span>
-          {external && product.externalUrl ? (
+          <span className="price">{priceLabel(product)}</span>
+          {product.externalUrl ? (
             <a
               className="btn sm"
               href={product.externalUrl}
@@ -59,12 +46,7 @@ function ProductCard({
               {product.ctaText || 'Get it'}
               <ArrowUpRight size={14} />
             </a>
-          ) : (
-            <Link className="btn sm" to={href} onClick={onOpen}>
-              {product.ctaText || 'View'}
-              <ArrowUpRight size={14} />
-            </Link>
-          )}
+          ) : null}
         </div>
       </div>
     </article>
@@ -226,13 +208,12 @@ export default function PublicProfile() {
                     <ProductCard
                       key={product.id}
                       product={product}
-                      href={`/${profile.username}/p/${product.slug || product.id}`}
                       onOpen={() => track('product', product.id)}
                     />
                   ))}
                 </div>
               ) : (
-                <p className="empty-panel">Nothing for sale right now.</p>
+                <p className="empty-panel">No products yet.</p>
               )
             ) : null}
 
