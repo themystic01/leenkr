@@ -1,15 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Check } from 'lucide-react'
 import { MarketingLayout } from '../components/marketing/SiteChrome'
+import { useSession } from '../auth'
+import { checkoutUrl, loadOffers, offerCode, type BillingInterval, type PlanOffer } from '../lib/billing'
 import { cleanHandle } from '../lib/handle'
 import { usePageTitle } from '../lib/title'
 
-const PLANS = [
+type PlanKey = 'free' | 'pro' | 'creator'
+
+const PLANS: {
+  key: PlanKey
+  name: string
+  monthly: string
+  yearly: string
+  cadence: Record<BillingInterval, string>
+  blurb: string
+  features: string[]
+  featured: boolean
+}[] = [
   {
+    key: 'free',
     name: 'Free',
-    amount: '$0',
-    cadence: 'no card needed',
+    monthly: '$0',
+    yearly: '$0',
+    cadence: { month: 'no card needed', year: 'no card needed' },
     blurb: 'A page that looks like you made it, with your first products on it.',
     features: [
       '6 products',
@@ -20,17 +35,21 @@ const PLANS = [
     featured: false,
   },
   {
+    key: 'pro',
     name: 'Pro',
-    amount: '$4',
-    cadence: '₦6,000 a month',
+    monthly: '$4',
+    yearly: '$48',
+    cadence: { month: '≈ ₦6,000 a month', year: '≈ ₦72,000 a year' },
     blurb: 'Room for a bigger catalogue and links that never run out.',
     features: ['10 products', 'Unlimited links', 'Everything in Free'],
     featured: true,
   },
   {
+    key: 'creator',
     name: 'Creator',
-    amount: '$9',
-    cadence: '₦13,500 a month',
+    monthly: '$9',
+    yearly: '$108',
+    cadence: { month: '≈ ₦13,500 a month', year: '≈ ₦162,000 a year' },
     blurb: 'For a catalogue that keeps growing and a page that has to keep up.',
     features: ['50 products', 'Unlimited links', 'Up to five pages', 'Everything in Pro'],
     featured: false,
@@ -38,6 +57,18 @@ const PLANS = [
 ]
 
 function PricingSection() {
+  const { session } = useSession()
+  const [interval, setInterval] = useState<BillingInterval>('month')
+  const [offers, setOffers] = useState<Record<string, PlanOffer>>({})
+
+  useEffect(() => {
+    let alive = true
+    void loadOffers().then((next) => alive && setOffers(next))
+    return () => {
+      alive = false
+    }
+  }, [])
+
   return (
     <section className="mk-section mk-pricing" id="pricing">
       <p className="mk-kicker">Pricing</p>
@@ -47,26 +78,68 @@ function PricingSection() {
         nothing else is held back behind a paid plan.
       </p>
 
-      <div className="mk-price-grid">
-        {PLANS.map((plan) => (
-          <article className={plan.featured ? 'mk-price hot' : 'mk-price'} key={plan.name}>
-            <p className="mk-price-name">{plan.name}</p>
-            <p className="mk-price-amount">
-              {plan.amount}
-              <span>/month</span>
-            </p>
-            <p className="mk-price-cadence">{plan.cadence}</p>
-            <p className="mk-price-blurb">{plan.blurb}</p>
-            <ul className="mk-price-list">
-              {plan.features.map((feature) => (
-                <li key={feature}>
-                  <Check size={14} />
-                  {feature}
-                </li>
-              ))}
-            </ul>
-          </article>
+      <div className="mk-billing-toggle" role="group" aria-label="Billing period">
+        {(['month', 'year'] as BillingInterval[]).map((value) => (
+          <button
+            key={value}
+            type="button"
+            className="btn sm"
+            aria-pressed={interval === value}
+            onClick={() => setInterval(value)}
+          >
+            {value === 'month' ? 'Monthly' : 'Yearly'}
+          </button>
         ))}
+      </div>
+
+      <div className="mk-price-grid">
+        {PLANS.map((plan) => {
+          const offer =
+            plan.key === 'free' ? undefined : offers[offerCode(plan.key, interval)]
+          const href =
+            plan.key === 'free'
+              ? null
+              : checkoutUrl(offer, { email: session?.email, userId: session?.userId })
+          return (
+            <article className={plan.featured ? 'mk-price hot' : 'mk-price'} key={plan.name}>
+              <p className="mk-price-name">{plan.name}</p>
+              <p className="mk-price-amount">
+                {interval === 'year' ? plan.yearly : plan.monthly}
+                <span>/{interval === 'year' ? 'year' : 'month'}</span>
+              </p>
+              <p className="mk-price-cadence">{plan.cadence[interval]}</p>
+              <p className="mk-price-blurb">{plan.blurb}</p>
+              <ul className="mk-price-list">
+                {plan.features.map((feature) => (
+                  <li key={feature}>
+                    <Check size={14} />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <div className="mk-price-cta">
+                {plan.key === 'free' ? (
+                  <Link className="btn sm" to="/signup">
+                    Start free
+                  </Link>
+                ) : session && href ? (
+                  <a className="btn sm" href={href}>
+                    Upgrade to {plan.name}
+                    <ArrowRight size={14} />
+                  </a>
+                ) : (
+                  <Link
+                    className="btn sm"
+                    to={session ? '/settings' : `/signup?plan=${plan.key}&interval=${interval}`}
+                  >
+                    {session ? 'Set up billing' : `Get ${plan.name}`}
+                    <ArrowRight size={14} />
+                  </Link>
+                )}
+              </div>
+            </article>
+          )
+        })}
       </div>
 
       <div className="mk-price-foot">
@@ -75,8 +148,8 @@ function PricingSection() {
           <ArrowRight size={16} />
         </Link>
         <p className="mk-price-note">
-          Yearly billing is twelve months upfront: $48 on Pro, $108 on Creator — ₦72,000 and ₦162,000. Prices
-          include 7.5% VAT.
+          Yearly billing is twelve months upfront: $48 on Pro, $108 on Creator. Gumroad charges in US
+          dollars and adds any tax at checkout; the naira figures are estimates.
         </p>
       </div>
     </section>
@@ -95,8 +168,7 @@ export default function Marketing() {
           <div className="mk-hero-title">
             <h1 className="mk-h1">
               Everything you make,
-              <br />
-              behind <span className="mk-hl">one link</span>
+              <br /> behind <span className="mk-hl">one link</span>
             </h1>
           </div>
 

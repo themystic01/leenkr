@@ -1,2 +1,63 @@
 # leenkr
+
 Creative platform for creators, devs and founders to host all their links in one place
+
+## Paid plans on Gumroad
+
+Plans are sold as Gumroad memberships. Gumroad owns the money; the `subscriptions`
+table owns the plan, and `account_plan()` is the only thing the app asks for it.
+
+### One-time setup
+
+1. Create four membership products in Gumroad, one per plan and billing period:
+
+   | Plan    | Period | Price | billing_plans.code |
+   | ------- | ------ | ----- | ------------------ |
+   | Pro     | month  | $4    | pro_monthly        |
+   | Pro     | year   | $48   | pro_yearly         |
+   | Creator | month  | $9    | creator_monthly    |
+   | Creator | year   | $108  | creator_yearly     |
+
+2. Put each product id and its public link into the price list:
+
+   ```sql
+   update public.billing_plans
+      set gumroad_product_id = 'PRODUCT_ID', gumroad_permalink = 'https://<store>.gumroad.com/l/<code>'
+    where code = 'pro_monthly';
+   ```
+
+   The upgrade buttons only appear once a permalink exists. A ping whose product
+   id is unknown is stored in `billing_events` and answered with `unknown_product`.
+
+3. Set these environment variables on the host:
+
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY` (secret, server only)
+   - `GUMROAD_PING_SECRET` (any long random string)
+   - `GUMROAD_ACCESS_TOKEN` (optional; verifies each sale with the Gumroad API)
+
+4. In Gumroad, set the ping URL to
+   `https://<your-domain>/api/gumroad?secret=<GUMROAD_PING_SECRET>`.
+
+5. Optional, for cancellations and refunds: Gumroad sends those only through
+   resource subscriptions. Create an application under Settings → Advanced,
+   generate an access token, then subscribe once per event:
+
+   ```sh
+   curl -X PUT https://api.gumroad.com/v2/resource_subscriptions \
+     -d "access_token=$GUMROAD_ACCESS_TOKEN" \
+     -d resource_name=subscription_ended \
+     --data-urlencode "post_url=https://<your-domain>/api/gumroad?secret=$GUMROAD_PING_SECRET"
+   ```
+
+   Repeat for `cancellation`, `refund` and `dispute`.
+
+### How a purchase finds the account
+
+The checkout link carries `?u=<user id>` and `?email=<account email>`. Gumroad
+echoes the link's query parameters back in the ping as `url_params`, so the user
+id is used first; the buyer email is the fallback. A purchase with a different
+email and no `u=` is stored but grants no plan.
+
+Access lasts until `subscriptions.current_period_end`. Each renewal ping extends
+it by one period, so a missed cancellation webhook still expires on its own.

@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Check,
   Copy,
+  CreditCard,
   Globe,
   KeyRound,
   Lock,
@@ -15,7 +16,17 @@ import {
 import PasswordInput from '../components/PasswordInput'
 import { useSession } from '../auth'
 import { isHandleAvailable } from '../lib/api'
+import {
+  GUMROAD_LIBRARY_URL,
+  checkoutUrl,
+  loadOffers,
+  offerCode,
+  type PaidPlan,
+  type PlanOffer,
+} from '../lib/billing'
 import { passwordProblem } from '../lib/password'
+import { PLAN_LABELS, PLAN_LIMITS } from '../lib/plans'
+import { backend } from '../lib/supabase'
 import {
   PAGE_ACCENTS,
   PAGE_MOTIONS,
@@ -27,10 +38,11 @@ import {
   type PageTheme,
 } from '../store'
 
-type SectionKey = 'account' | 'security' | 'domain' | 'appearance'
+type SectionKey = 'account' | 'plan' | 'security' | 'domain' | 'appearance'
 
 const SECTIONS: { key: SectionKey; label: string; icon: LucideIcon }[] = [
   { key: 'account', label: 'Account', icon: User },
+  { key: 'plan', label: 'Plan', icon: CreditCard },
   { key: 'security', label: 'Security', icon: ShieldCheck },
   { key: 'domain', label: 'Domain', icon: Globe },
   { key: 'appearance', label: 'Appearance', icon: Palette },
@@ -526,6 +538,146 @@ function AppearancePanel() {
   )
 }
 
+type LiveSubscription = {
+  plan: string
+  status: string
+  current_period_end: string | null
+  cancel_at_period_end: boolean
+}
+
+const PLAN_RANK: Record<string, number> = { free: 0, pro: 1, creator: 2 }
+
+function PlanPanel() {
+  const { session, refreshPlan } = useSession()
+  const [offers, setOffers] = useState<Record<string, PlanOffer>>({})
+  const [live, setLive] = useState<LiveSubscription | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  const reload = useCallback(async () => {
+    if (!backend || !session) {
+      setLive(null)
+      return
+    }
+    const { data } = await backend
+      .from('subscriptions')
+      .select('plan,status,current_period_end,cancel_at_period_end')
+      .eq('owner_id', session.userId)
+      .in('status', ['active', 'past_due'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    setLive((data as LiveSubscription | null) ?? null)
+  }, [session])
+
+  useEffect(() => {
+    let alive = true
+    void loadOffers().then((next) => alive && setOffers(next))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  if (!session) {
+    return (
+      <section className="card settings-card">
+        <p className="tool-copy">Sign in to see the plan this account is on.</p>
+      </section>
+    )
+  }
+
+  const current = session.plan
+  const higher: { plan: PaidPlan; label: string }[] = [
+    { plan: 'pro', label: 'Pro' },
+    { plan: 'creator', label: 'Creator' },
+  ].filter((item) => PLAN_RANK[item.plan] > PLAN_RANK[current]) as {
+    plan: PaidPlan
+    label: string
+  }[]
+
+  const end = live?.current_period_end ? new Date(live.current_period_end) : null
+  const hasCheckout = higher.some((item) =>
+    (['month', 'year'] as const).some(
+      (interval) => offers[offerCode(item.plan, interval)]?.permalink,
+    ),
+  )
+
+  const check = async () => {
+    setChecking(true)
+    await refreshPlan()
+    await reload()
+    setChecking(false)
+  }
+
+  return (
+    <section className="card settings-card">
+      <div className="card-head">
+        <h2 className="card-title">Plan</h2>
+        <span className={current === 'free' ? 'pill' : 'pill live'}>{PLAN_LABELS[current]}</span>
+      </div>
+      <p className="tool-copy">
+        Gumroad bills the paid plans. Upgrade while signed in, so the purchase lands on this account.
+      </p>
+
+      {end ? (
+        <p className="plan-note">
+          {live?.cancel_at_period_end ? 'Access ends' : 'Renews'} on{' '}
+          {end.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.
+        </p>
+      ) : null}
+
+      {higher.length > 0 ? (
+        <div className="plan-list">
+          {higher.map((item) => (
+            <div className="plan-item" key={item.plan}>
+              <div>
+                <p className="plan-name">{item.label}</p>
+                <p className="plan-limits">
+                  {PLAN_LIMITS[item.plan].products} products,{' '}
+                  {PLAN_LIMITS[item.plan].links === null
+                    ? 'unlimited links'
+                    : `${PLAN_LIMITS[item.plan].links} links`}
+                </p>
+              </div>
+              <div className="plan-buttons">
+                {(['month', 'year'] as const).map((interval) => {
+                  const offer = offers[offerCode(item.plan, interval)]
+                  const href = checkoutUrl(offer, { email: session.email, userId: session.userId })
+                  if (!href) return null
+                  return (
+                    <a className="btn sm" key={interval} href={href}>
+                      {interval === 'month' ? 'Monthly' : 'Yearly'}
+                      {offer?.amountUsd ? ` $${offer.amountUsd}` : ''}
+                    </a>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="plan-note">You are on the top plan. Thank you.</p>
+      )}
+
+      {higher.length > 0 && !hasCheckout ? (
+        <p className="plan-note">Checkout is not connected yet. Add the Gumroad product links first.</p>
+      ) : null}
+
+      <div className="plan-actions">
+        <a className="btn sm" href={GUMROAD_LIBRARY_URL} target="_blank" rel="noreferrer">
+          Manage on Gumroad
+        </a>
+        <button type="button" className="btn sm" onClick={check} disabled={checking}>
+          {checking ? 'Checking…' : 'Refresh status'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
 export default function Settings() {
   const [section, setSection] = useState<SectionKey>('account')
 
@@ -569,6 +721,7 @@ export default function Settings() {
         tabIndex={0}
       >
         {section === 'account' ? <AccountPanel /> : null}
+        {section === 'plan' ? <PlanPanel /> : null}
         {section === 'security' ? <SecurityPanel /> : null}
         {section === 'domain' ? <DomainPanel /> : null}
         {section === 'appearance' ? <AppearancePanel /> : null}

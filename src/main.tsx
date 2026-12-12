@@ -7,6 +7,7 @@ import { ProfileProvider } from './store'
 import './tailwind.css'
 import './styles.css'
 import './marketing.css'
+import './billing.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

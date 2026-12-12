@@ -73,6 +73,8 @@ type Auth = {
   resetPassword: (email: string) => Promise<AuthResult>
   updatePassword: (password: string, currentPassword?: string) => Promise<AuthResult>
   finishOnboarding: () => void
+  /** Re-asks the database for the plan, after a Gumroad purchase. */
+  refreshPlan: () => Promise<void>
   signOut: () => void
 }
 
@@ -253,6 +255,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const refreshPlan = useCallback(async () => {
+    if (!backend || !session) return
+    const { data } = await backend.rpc('account_plan', { p_owner: session.userId })
+    const plan: Plan = data === 'pro' || data === 'creator' ? data : 'free'
+    setSession((current) =>
+      current && current.userId === session.userId ? { ...current, plan } : current,
+    )
+  }, [session])
+
   const signOut = useCallback(() => {
     if (backend) void backend.auth.signOut()
     setSession(null)
@@ -267,9 +278,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       resetPassword,
       updatePassword,
       finishOnboarding,
+      refreshPlan,
       signOut,
     }),
-    [session, ready, signIn, signUp, resetPassword, updatePassword, finishOnboarding, signOut],
+    [session, ready, signIn, signUp, resetPassword, updatePassword, finishOnboarding, refreshPlan, signOut],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

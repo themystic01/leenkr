@@ -37,6 +37,35 @@
   background: rgba(253, 250, 243, 0.13);
 }
 
+/* Monthly / yearly switch above the price cards. */
+.mk-billing-toggle {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 22px 0 26px;
+}
+
+.mk-billing-toggle .btn {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.mk-billing-toggle .btn[aria-pressed='true'] {
+  background: var(--yellow);
+  border-color: var(--yellow);
+  color: #0c0404;
+}
+
+.mk-price-cta {
+  margin-top: 16px;
+}
+
+.mk .mk-price-cta .btn {
+  width: 100%;
+  justify-content: center;
+}
+
 .mk .btn.dark {
   background: #fdfaf3;
   color: #0c0404;
