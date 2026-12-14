@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Check, MousePointerClick, Package, Link2 } from 'lucide-react'
+import { ArrowUpRight, Check } from 'lucide-react'
 import Avatar from '../components/Avatar'
 import { insightFor, useProfile } from '../store'
 
@@ -120,36 +120,6 @@ export default function Overview() {
           </ul>
         </section>
       </div>
-
-      <section className="card activity-card">
-        <div className="card-head">
-          <h2 className="card-title">What lives where</h2>
-          <span className="card-note">One section visible at a time</span>
-        </div>
-        <div className="three-up">
-          <div className="three-item">
-            <span className="three-icon">
-              <Package size={17} />
-            </span>
-            <p className="three-title">Products</p>
-            <p className="three-copy">Digital downloads, kits and paid work. Price and link out.</p>
-          </div>
-          <div className="three-item">
-            <span className="three-icon">
-              <Link2 size={17} />
-            </span>
-            <p className="three-title">Links</p>
-            <p className="three-copy">Writing, videos, press — anything worth a click.</p>
-          </div>
-          <div className="three-item">
-            <span className="three-icon">
-              <MousePointerClick size={17} />
-            </span>
-            <p className="three-title">Connect</p>
-            <p className="three-copy">Email, bookings, newsletter or a collab request.</p>
-          </div>
-        </div>
-      </section>
     </div>
   )
 }
