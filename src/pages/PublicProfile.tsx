@@ -100,6 +100,13 @@ export default function PublicProfile() {
   }
   const [tab, setTab] = useState<ContentTab>('products')
   const accent = PAGE_ACCENTS.find((item) => item.key === profile?.appearance.accent)?.color ?? '#dfff00'
+  // A section with nothing in it gets no tab. The page opens on the first
+  // section that has something to show.
+  const sections: ContentTab[] = []
+  if (profile?.products.length) sections.push('products')
+  if (profile?.links.length) sections.push('links')
+  if (profile?.connects.length) sections.push('connect')
+  const activeTab: ContentTab = sections.includes(tab) ? tab : (sections[0] ?? 'products')
 
   // A visitor has no studio to go back to, so the shortcut belongs to signed-in
   // creators only.
@@ -196,13 +203,15 @@ export default function PublicProfile() {
         </header>
 
         <section className="profile-body">
-          <div className="switch-wrap">
-            <TabSwitch value={tab} onChange={setTab} />
-          </div>
+          {sections.length > 0 ? (
+            <div className="switch-wrap">
+              <TabSwitch value={activeTab} onChange={setTab} tabs={sections} />
+            </div>
+          ) : null}
 
-          <ContentPanel tab={tab}>
-            {tab === 'products' ? (
-              profile.products.length > 0 ? (
+          {sections.length > 0 ? (
+            <ContentPanel tab={activeTab}>
+              {activeTab === 'products' ? (
                 <div className="product-list">
                   {profile.products.map((product) => (
                     <ProductCard
@@ -212,13 +221,9 @@ export default function PublicProfile() {
                     />
                   ))}
                 </div>
-              ) : (
-                <p className="empty-panel">No products yet.</p>
-              )
-            ) : null}
+              ) : null}
 
-            {tab === 'links' ? (
-              profile.links.length > 0 ? (
+              {activeTab === 'links' ? (
                 <div className="link-list">
                   {profile.links.map((link) => (
                     <a
@@ -240,13 +245,9 @@ export default function PublicProfile() {
                     </a>
                   ))}
                 </div>
-              ) : (
-                <p className="empty-panel">No links posted yet.</p>
-              )
-            ) : null}
+              ) : null}
 
-            {tab === 'connect' ? (
-              profile.connects.length > 0 ? (
+              {activeTab === 'connect' ? (
                 <div className="connect-grid">
                   {profile.connects.map((item) => {
                     const href =
@@ -282,11 +283,9 @@ export default function PublicProfile() {
                     )
                   })}
                 </div>
-              ) : (
-                <p className="empty-panel">No contact options yet.</p>
-              )
-            ) : null}
-          </ContentPanel>
+              ) : null}
+            </ContentPanel>
+          ) : null}
         </section>
 
         <InstallBanner />
