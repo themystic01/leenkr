@@ -6,6 +6,7 @@ import InstallBanner from '../components/InstallBanner'
 import PlatformIcon from '../components/PlatformIcon'
 import TabSwitch, { ContentPanel, type ContentTab } from '../components/TabSwitch'
 import VerifiedBadge from '../components/VerifiedBadge'
+import { isReservedHandle } from '../lib/handle'
 import { PAGE_ACCENTS, hostOf, priceLabel, socialUrl, useProfile, type Product, type Profile } from '../store'
 import { fetchPublicPage, recordPageEvent, type EventTarget as ClickTarget } from '../lib/api'
 import { hasBackend } from '../lib/supabase'
@@ -131,20 +132,45 @@ export default function PublicProfile() {
     )
   }
 
+  // The brand handles belong to the team, so the page must not offer them to
+  // the public as a claim.
+  const reserved = isReservedHandle(username ?? '')
+
   if (!profile) {
+    if (reserved) {
+      return (
+        <div className="notice-page">
+          {dashboardLink}
+          <div className="notice-card">
+            <span className="empty-mark">L</span>
+            <h1 className="page-title">This handle is reserved</h1>
+            <p className="page-copy">
+              leenkr.app/{username} belongs to the Leenkr team. It is not open to the public.
+            </p>
+            <Link className="btn" to="/">
+              Go to Leenkr
+            </Link>
+          </div>
+        </div>
+      )
+    }
+
     return (
       <div className="notice-page">
         {dashboardLink}
         <div className="notice-card">
           <span className="empty-mark">L</span>
-          <h1 className="page-title">This handle is free</h1>
+          <h1 className="page-title">Nobody has this page yet</h1>
           <p className="page-copy">
-            Nobody has claimed leenkr.app/{username} yet. Take it, put your products, your links and your
-            inbox on one page.
+            leenkr.app/{username} is still open. Make it yours: put your products, your links and your inbox
+            on one page, and share one link everywhere.
           </p>
-          <Link className="btn" to="/signup">
-            Claim @{username} — free
+          <Link className="btn" to={`/signup?handle=${encodeURIComponent(username ?? '')}`}>
+            Sign up and claim @{username}
           </Link>
+          <p className="notice-foot">
+            Already have a page? <Link to="/login">Sign in</Link>
+          </p>
         </div>
       </div>
     )

@@ -91,7 +91,7 @@ function AccountPanel() {
 
     // Someone else may already own this handle.
     if (nextUsername !== profile.username && !(await isHandleAvailable(nextUsername))) {
-      setErrors({ username: 'That handle is already taken. Try another.' })
+      setErrors({ username: 'That handle isn’t available. Try another.' })
       return
     }
 

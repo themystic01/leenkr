@@ -257,7 +257,7 @@ async function writeContent(pageId: string, profile: Profile): Promise<string | 
 /** A handle two people want is the one write error worth naming out loud. */
 function writeError(error: { message: string; code?: string }): string {
   if (error.code === '23505' && /username/i.test(error.message)) {
-    return 'That handle is already taken. Try another.'
+    return 'That handle isn’t available. Try another.'
   }
   return error.message
 }

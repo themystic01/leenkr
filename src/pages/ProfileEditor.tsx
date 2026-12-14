@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, ImagePlus } from 'lucide-react'
 import Avatar from '../components/Avatar'
 import { isHandleAvailable } from '../lib/api'
+import { isReservedHandle } from '../lib/handle'
 import { downscaleImage } from '../lib/image'
 import { useProfile, type Profile } from '../store'
 
@@ -12,26 +13,6 @@ const STEPS: { key: StepKey; label: string; note: string }[] = [
   { key: 'identity', label: 'Identity', note: 'Photo, name, handle' },
   { key: 'bio', label: 'Bio', note: 'The one paragraph' },
 ]
-
-// Studio routes take priority over a handle at the same path.
-const RESERVED_HANDLES = new Set([
-  'profile',
-  'analytics',
-  'insight',
-  'tools',
-  'verify',
-  'settings',
-  'products',
-  'links',
-  'connect',
-  'dashboard',
-  'login',
-  'signup',
-  'onboarding',
-  'pricing',
-  'home',
-  'p',
-])
 
 export default function ProfileEditor() {
   const { profile, save } = useProfile()
@@ -78,7 +59,7 @@ export default function ProfileEditor() {
   const canPublish =
     draft.name.trim().length > 0 &&
     /^[a-z0-9-_]{3,24}$/.test(draft.username) &&
-    !RESERVED_HANDLES.has(draft.username) &&
+    !isReservedHandle(draft.username) &&
     handleState !== 'taken'
 
   const patch = <K extends keyof Profile>(key: K, value: Profile[K]) =>
@@ -203,7 +184,7 @@ export default function ProfileEditor() {
                   />
                 </div>
                 {handleState === 'taken' ? (
-                  <span className="field-error">That handle is already taken. Try another.</span>
+                  <span className="field-error">That handle isn’t available. Try another.</span>
                 ) : (
                   <span className="hint">
                     {handleState === 'checking'

@@ -2054,6 +2054,18 @@ textarea.input {
   padding-bottom: 2px;
 }
 
+.notice-foot {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.notice-foot a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .empty-card {
   display: grid;
   justify-items: start;

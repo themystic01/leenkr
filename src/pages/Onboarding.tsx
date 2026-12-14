@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Link2, Package, Send } from 'lucide-react'
 import { useSession } from '../auth'
 import { isHandleAvailable } from '../lib/api'
-import { cleanHandle } from '../lib/handle'
+import { cleanHandle, isReservedHandle } from '../lib/handle'
 import { usePageTitle } from '../lib/title'
 import { useProfile } from '../store'
 
@@ -15,25 +15,6 @@ const STEPS: { key: StepKey; label: string }[] = [
   { key: 'sections', label: 'What you share' },
 ]
 
-// Studio and marketing routes take priority over a handle at the same path.
-const RESERVED = new Set([
-  'login',
-  'signup',
-  'onboarding',
-  'dashboard',
-  'pricing',
-  'home',
-  'p',
-  'profile',
-  'products',
-  'links',
-  'connect',
-  'settings',
-  'analytics',
-  'insight',
-  'tools',
-  'verify',
-])
 
 const SECTIONS = [
   { key: 'products', label: 'Products', copy: 'Your work, priced, with a link to where it lives.', icon: Package },
@@ -64,7 +45,7 @@ export default function Onboarding() {
 
   const current = STEPS[step].key
   const handle = username.trim().toLowerCase()
-  const handleValid = /^[a-z0-9-_]{3,24}$/.test(handle) && !RESERVED.has(handle)
+  const handleValid = /^[a-z0-9-_]{3,24}$/.test(handle) && !isReservedHandle(handle)
 
   const toggleSection = (key: string) => {
     setError('')
@@ -74,7 +55,9 @@ export default function Onboarding() {
   const next = async () => {
     setError('')
     if (current === 'handle' && !handleValid) {
-      setError('Pick 3–24 lowercase letters, numbers or dashes. Studio words like dashboard are taken.')
+      setError(
+        'Pick 3–24 lowercase letters, numbers or dashes. Studio words are taken, and no handle can contain leenkr.',
+      )
       return
     }
     if (current === 'handle') {
@@ -82,7 +65,7 @@ export default function Onboarding() {
       const free = await isHandleAvailable(handle)
       setChecking(false)
       if (!free) {
-        setError('That handle is already taken. Try another.')
+        setError('That handle isn’t available. Try another.')
         return
       }
     }
