@@ -202,14 +202,12 @@ export default function PublicProfile() {
           ) : null}
         </header>
 
-        <section className="profile-body">
-          {sections.length > 0 ? (
+        {sections.length > 0 ? (
+          <section className="profile-body">
             <div className="switch-wrap">
               <TabSwitch value={activeTab} onChange={setTab} tabs={sections} />
             </div>
-          ) : null}
 
-          {sections.length > 0 ? (
             <ContentPanel tab={activeTab}>
               {activeTab === 'products' ? (
                 <div className="product-list">
@@ -285,8 +283,8 @@ export default function PublicProfile() {
                 </div>
               ) : null}
             </ContentPanel>
-          ) : null}
-        </section>
+          </section>
+        ) : null}
 
         <InstallBanner />
 
