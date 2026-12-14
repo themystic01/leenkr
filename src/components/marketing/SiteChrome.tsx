@@ -1,6 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Mail } from 'lucide-react'
 import { MARKETING_NAV, SiteNavbar } from '@/components/ui/site-navbar'
 import { useSession } from '../../auth'
 
@@ -42,24 +41,32 @@ export function MarketingLayout({ children }: { children: ReactNode }) {
       <main className="mk-main">{children}</main>
 
       <footer className="mk-foot">
-        <div className="mk-foot-brand">
-          <span className="mk-mark">L</span>
-          <span>
+        <div className="mk-foot-inner">
+          <div className="mk-foot-brand">
             Leenkr
             <span className="mk-foot-sub">One link for everything you make.</span>
-          </span>
+          </div>
+
+          <nav className="mk-foot-col" aria-label="Site">
+            <p className="mk-foot-head">Site</p>
+            {MARKETING_NAV.map((item) => (
+              <Link key={item.label} to={item.to}>
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+
+          <nav className="mk-foot-col" aria-label="Account">
+            <p className="mk-foot-head">Account</p>
+            <Link to={session ? '/dashboard' : '/signup'}>{session ? 'Open studio' : 'Start free'}</Link>
+            {session ? null : <Link to="/login">Log in</Link>}
+          </nav>
+
+          <div className="mk-foot-col">
+            <p className="mk-foot-head">Contact</p>
+            <a href="mailto:hey@leenkr.app">hey@leenkr.app</a>
+          </div>
         </div>
-        <nav className="mk-foot-links" aria-label="Footer">
-          {MARKETING_NAV.map((item) => (
-            <Link key={item.label} to={item.to}>
-              {item.label}
-            </Link>
-          ))}
-          <a href="mailto:hey@leenkr.app">
-            <Mail size={13} />
-            hey@leenkr.app
-          </a>
-        </nav>
         <p className="mk-foot-copy">© {new Date().getFullYear()} Leenkr</p>
       </footer>
     </div>
@@ -109,11 +116,17 @@ export function CloseBand() {
   return (
     <section className="mk-close">
       <div className="mk-close-inner">
-        <h2 className="mk-h2">Your next customer is one link away</h2>
-        <p className="mk-lede">Put your products, your links and your inbox on a page that looks like you made it.</p>
-        <Link className="btn dark" to="/signup">
-          Create your page — free
-        </Link>
+        <div className="mk-close-panel">
+          <h2 className="mk-h2">
+            Your next customer is <span className="mk-hl-light">one link</span> away.
+          </h2>
+          <p className="mk-lede">
+            Put your products, your links and your inbox on a page that looks like you made it.
+          </p>
+          <Link className="btn dark mk-pill" to="/signup">
+            Create your page — free
+          </Link>
+        </div>
       </div>
     </section>
   )
