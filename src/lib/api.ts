@@ -309,6 +309,113 @@ function source(): string {
   }
 }
 
+/** One page's recorded events, counted up for the Insight screen. */
+export type PageInsight = {
+  views: number
+  clicks: number
+  /** Clicks per local day, oldest first. */
+  daily: { key: string; value: number }[]
+  sources: { key: string; clicks: number }[]
+  devices: { key: 'mobile' | 'desktop' | 'tablet'; visits: number }[]
+  /** Link id to click count. */
+  linkClicks: Record<string, number>
+}
+
+const EVENT_PAGE = 1000
+// A busy page could hold more rows than one reply carries. Read a bounded
+// number of pages instead of letting the read run away.
+const EVENT_MAX = 20000
+
+function localDay(date: Date): string {
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/**
+ * Counts the real views and clicks for one page over the last `days` days,
+ * today included. Returns null when the read fails or there is no backend.
+ */
+export async function fetchPageInsight(pageId: string, days: number): Promise<PageInsight | null> {
+  const db = backend
+  if (!db) return null
+
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() - (days - 1))
+  const since = start.toISOString()
+
+  const daily = new Map<string, number>()
+  for (let index = 0; index < days; index += 1) {
+    const date = new Date(start)
+    date.setDate(start.getDate() + index)
+    daily.set(localDay(date), 0)
+  }
+
+  let offset = 0
+  let views = 0
+  let clicks = 0
+  const sources = new Map<string, number>()
+  const devices = { mobile: 0, desktop: 0, tablet: 0 }
+  const linkClicks: Record<string, number> = {}
+
+  while (offset < EVENT_MAX) {
+    const { data, error } = await db
+      .from('page_events')
+      .select('kind, target_kind, target_id, source, device, created_at')
+      .eq('page_id', pageId)
+      .gte('created_at', since)
+      .order('created_at', { ascending: true })
+      .range(offset, offset + EVENT_PAGE - 1)
+
+    if (error) return null
+
+    const rows = (data ?? []) as {
+      kind: string
+      target_kind: EventTarget | null
+      target_id: string | null
+      source: string | null
+      device: string | null
+      created_at: string
+    }[]
+
+    for (const row of rows) {
+      if (row.kind === 'view') {
+        views += 1
+        const device = row.device === 'mobile' || row.device === 'tablet' ? row.device : 'desktop'
+        devices[device] += 1
+        continue
+      }
+
+      if (row.kind !== 'click') continue
+      clicks += 1
+      const day = localDay(new Date(row.created_at))
+      if (daily.has(day)) daily.set(day, (daily.get(day) ?? 0) + 1)
+      const key = row.source && row.source !== 'direct' ? row.source : 'direct'
+      sources.set(key, (sources.get(key) ?? 0) + 1)
+      if (row.target_kind === 'link' && row.target_id) {
+        linkClicks[row.target_id] = (linkClicks[row.target_id] ?? 0) + 1
+      }
+    }
+
+    if (rows.length < EVENT_PAGE) break
+    offset += EVENT_PAGE
+  }
+
+  return {
+    views,
+    clicks,
+    daily: [...daily].map(([key, value]) => ({ key, value })),
+    sources: [...sources].map(([key, count]) => ({ key, clicks: count })),
+    devices: [
+      { key: 'mobile', visits: devices.mobile },
+      { key: 'desktop', visits: devices.desktop },
+      { key: 'tablet', visits: devices.tablet },
+    ],
+    linkClicks,
+  }
+}
+
 /**
  * Writes one view or click for a page. Fire and forget: a visitor should never
  * notice analytics failing, and anonymous visitors are allowed to insert here.

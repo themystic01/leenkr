@@ -1,13 +1,29 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Check } from 'lucide-react'
 import Avatar from '../components/Avatar'
-import { insightFor, useProfile } from '../store'
+import { fetchPageInsight, type PageInsight } from '../lib/api'
+import { useProfile } from '../store'
 
 export default function Overview() {
-  const { profile } = useProfile()
-  // The same numbers the Insight screen shows for a week, so the two agree.
-  const stats = insightFor(profile, 7)
+  const { profile, pageId } = useProfile()
+  // The same real numbers the Insight screen shows for a week, so the two agree.
+  const [stats, setStats] = useState<PageInsight | null>(null)
   const firstName = profile.name.trim().split(/\s+/)[0] || 'there'
+
+  useEffect(() => {
+    if (!pageId) {
+      setStats(null)
+      return
+    }
+    let alive = true
+    fetchPageInsight(pageId, 7).then((result) => {
+      if (alive) setStats(result)
+    })
+    return () => {
+      alive = false
+    }
+  }, [pageId])
 
   const checklist = [
     { label: 'Add a profile photo', done: Boolean(profile.photo), to: '/dashboard/profile' },
@@ -42,15 +58,19 @@ export default function Overview() {
       <section className="stat-grid" aria-label="Page numbers">
         <Link className="stat stat--link" to="/dashboard/insight">
           <p className="stat-label">Profile views</p>
-          <p className="stat-value">{stats.views.toLocaleString()}</p>
+          <p className="stat-value">{stats ? stats.views.toLocaleString() : '—'}</p>
           <p className="stat-hint">Last 7 days</p>
           <ArrowUpRight className="stat-go" size={15} />
         </Link>
         <Link className="stat stat--link" to="/dashboard/insight">
           <p className="stat-label">Link clicks</p>
-          <p className="stat-value">{stats.clicks.toLocaleString()}</p>
+          <p className="stat-value">{stats ? stats.clicks.toLocaleString() : '—'}</p>
           <p className="stat-hint">
-            {stats.views > 0 ? `${Math.round(stats.clickRate * 100)}% of visitors` : 'Waiting on traffic'}
+            {stats && stats.views > 0
+              ? `${Math.round((stats.clicks / stats.views) * 100)}% of visitors`
+              : stats
+                ? 'Waiting on traffic'
+                : 'Last 7 days'}
           </p>
           <ArrowUpRight className="stat-go" size={15} />
         </Link>

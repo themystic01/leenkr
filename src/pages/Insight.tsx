@@ -9,7 +9,8 @@ import {
   Tablet,
   TrendingUp,
 } from 'lucide-react'
-import { insightFor, useProfile, type InsightRange } from '../store'
+import { fetchPageInsight, type PageInsight } from '../lib/api'
+import { hostOf, useProfile, type Insight, type InsightRange } from '../store'
 import { usePageTitle } from '../lib/title'
 
 const RANGES: { value: InsightRange; label: string }[] = [
@@ -18,15 +19,127 @@ const RANGES: { value: InsightRange; label: string }[] = [
 ]
 
 const DEVICE_ICONS = { mobile: Smartphone, desktop: Monitor, tablet: Tablet } as const
+const DEVICE_LABELS = { mobile: 'Mobile', desktop: 'Desktop', tablet: 'Tablet' } as const
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+// A referrer is stored as its hostname, so the common ones get a nicer name.
+const SOURCE_LABELS: Record<string, string> = {
+  direct: 'Direct or typed',
+  instagram: 'Instagram',
+  'l.instagram.com': 'Instagram',
+  'x.com': 'X',
+  'twitter.com': 'X',
+  't.co': 'X',
+  linkedin: 'LinkedIn',
+  'lnkd.in': 'LinkedIn',
+  'facebook.com': 'Facebook',
+  'l.facebook.com': 'Facebook',
+  'google.com': 'Google',
+  'news.ycombinator.com': 'Hacker News',
+}
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
 
+function dayLabel(key: string, range: InsightRange) {
+  const date = new Date(`${key}T00:00:00`)
+  if (range <= 7) return DAY_LABELS[date.getDay()]
+  return `${date.getDate()}/${date.getMonth() + 1}`
+}
+
+// Turns the recorded counts into the shape this screen draws.
+function toInsight(raw: PageInsight, range: InsightRange, links: { id: string; title: string; url: string }[]): Insight {
+  const daily = raw.daily.map((day) => ({ ...day, label: dayLabel(day.key, range) }))
+  const busiest = daily.reduce<Insight['busiest']>(
+    (best, day) => (day.value > 0 && (best === null || day.value > best.value) ? day : best),
+    null,
+  )
+
+  const sources = raw.sources
+    .map((source) => ({
+      key: source.key,
+      label: SOURCE_LABELS[source.key] ?? source.key,
+      clicks: source.clicks,
+      share: raw.clicks > 0 ? source.clicks / raw.clicks : 0,
+    }))
+    .sort((a, b) => b.clicks - a.clicks)
+
+  const devices = raw.devices.map((device) => ({
+    key: device.key,
+    label: DEVICE_LABELS[device.key],
+    visits: device.visits,
+    share: raw.views > 0 ? device.visits / raw.views : 0,
+  }))
+
+  const linkRows = links
+    .map((link) => {
+      const clicks = raw.linkClicks[link.id] ?? 0
+      return {
+        id: link.id,
+        title: link.title,
+        host: hostOf(link.url),
+        clicks,
+        share: raw.clicks > 0 ? clicks / raw.clicks : 0,
+      }
+    })
+    .sort((a, b) => b.clicks - a.clicks)
+
+  return {
+    range,
+    views: raw.views,
+    clicks: raw.clicks,
+    clickRate: raw.views > 0 ? raw.clicks / raw.views : 0,
+    daily,
+    busiest,
+    sources,
+    devices,
+    links: linkRows,
+  }
+}
+
 export default function Insight() {
   usePageTitle('Insight · Leenkr')
-  const { profile } = useProfile()
+  const { profile, pageId } = useProfile()
   const [range, setRange] = useState<InsightRange>(7)
-  const numbers = insightFor(profile, range)
-  if (numbers.views === 0) {
+  const [raw, setRaw] = useState<PageInsight | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!pageId) {
+      setRaw(null)
+      setLoading(false)
+      return
+    }
+    let alive = true
+    setLoading(true)
+    fetchPageInsight(pageId, range).then((result) => {
+      if (!alive) return
+      setRaw(result)
+      setLoading(false)
+    })
+    return () => {
+      alive = false
+    }
+  }, [pageId, range])
+
+  if (loading) {
+    return (
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <p className="eyebrow">Creator Studio</p>
+            <h1 className="page-title">Insight</h1>
+            <p className="page-sub">Where people find your page, what they click, and the screens they click from.</p>
+          </div>
+        </header>
+        <div className="card empty-card">
+          <span className="empty-mark">L</span>
+          <p>Counting the last {range} days…</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!raw || raw.views === 0) {
     return (
       <div className="page">
         <header className="page-head">
@@ -50,6 +163,7 @@ export default function Insight() {
     )
   }
 
+  const numbers = toInsight(raw, range, profile.links)
   const peak = numbers.daily.reduce((most, day) => Math.max(most, day.value), 0) || 1
   const totalClicks = numbers.clicks.toLocaleString()
 
@@ -139,20 +253,24 @@ export default function Insight() {
             <h2 className="card-title">Where clicks come from</h2>
             <span className="card-note">{totalClicks} clicks</span>
           </div>
-          <ul className="insight-list">
-            {numbers.sources.map((source) => (
-              <li className="insight-row" key={source.key}>
-                <span className="insight-row-label">{source.label}</span>
-                <span className="insight-track">
-                  <span className="insight-fill" style={{ width: pct(source.share) }} />
-                </span>
-                <span className="insight-row-value">
-                  {pct(source.share)}
-                  <span className="insight-row-count">{source.clicks}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {numbers.sources.length === 0 ? (
+            <p className="block-note">No clicks yet in this range.</p>
+          ) : (
+            <ul className="insight-list">
+              {numbers.sources.map((source) => (
+                <li className="insight-row" key={source.key}>
+                  <span className="insight-row-label">{source.label}</span>
+                  <span className="insight-track">
+                    <span className="insight-fill" style={{ width: pct(source.share) }} />
+                  </span>
+                  <span className="insight-row-value">
+                    {pct(source.share)}
+                    <span className="insight-row-count">{source.clicks}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section className="card">
@@ -213,7 +331,7 @@ export default function Insight() {
       </section>
 
       <p className="insight-note">
-        Preview build — these figures are generated from your page so the screen behaves like the real one.
+        These numbers are counted from real visits and clicks on your page. Only you can see them.
       </p>
     </div>
   )
