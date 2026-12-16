@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import AuthShell from '../components/AuthShell'
@@ -12,12 +12,19 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function Login() {
   usePageTitle('Sign in · Leenkr')
-  const { signIn } = useSession()
+  const { signIn, mfaRequired, completeMfa, cancelMfa } = useSession()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    // A new step starts clean: drop the old step's errors and code.
+    setCode('')
+    setErrors({})
+  }, [mfaRequired])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -35,7 +42,76 @@ export default function Login() {
       setErrors({ form: result.error ?? 'That email and password did not match.' })
       return
     }
+    // The provider now shows the code step; the dashboard opens after it passes.
+    if (result.needsMfa) return
     navigate('/dashboard')
+  }
+
+  const submitCode = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!/^\d{6}$/.test(code.trim())) {
+      setErrors({ form: 'Enter the 6-digit code from your authenticator app.' })
+      return
+    }
+    setBusy(true)
+    const result = await completeMfa(code)
+    setBusy(false)
+    if (!result.ok) {
+      setErrors({ form: result.error ?? 'That code did not work. Try the next code.' })
+      return
+    }
+    navigate('/dashboard')
+  }
+
+  if (mfaRequired) {
+    return (
+      <AuthShell
+        eyebrow="Two-factor check"
+        title="Enter your code"
+        sub="Open your authenticator app and type the 6-digit code for Leenkr."
+        footer={
+          <button
+            type="button"
+            className="auth-forgot"
+            style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }}
+            onClick={() => {
+              void cancelMfa()
+              setPassword('')
+            }}
+          >
+            Use a different account
+          </button>
+        }
+      >
+        <form className="auth-form" onSubmit={submitCode} noValidate>
+          <div className="field">
+            <label htmlFor="login-code">Authenticator code</label>
+            <input
+              id="login-code"
+              className="input mono"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              placeholder="123456"
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+          </div>
+
+          {errors.form ? <p className="field-error">{errors.form}</p> : null}
+
+          <button type="submit" className="btn auth-submit" disabled={busy}>
+            {busy ? 'Checking…' : 'Verify and sign in'}
+            <ArrowRight size={16} />
+          </button>
+
+          <p className="auth-hint">
+            The code changes every 30 seconds. If it is rejected, wait for the next code.
+          </p>
+        </form>
+      </AuthShell>
+    )
   }
 
   return (

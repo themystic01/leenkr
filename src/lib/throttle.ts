@@ -8,6 +8,7 @@ export type ThrottleRule = { max: number; windowMs: number }
 export const SIGN_IN_RULE: ThrottleRule = { max: 5, windowMs: 5 * 60_000 }
 export const SIGN_UP_RULE: ThrottleRule = { max: 3, windowMs: 10 * 60_000 }
 export const RESET_RULE: ThrottleRule = { max: 3, windowMs: 10 * 60_000 }
+export const MFA_RULE: ThrottleRule = { max: 5, windowMs: 5 * 60_000 }
 
 const memory = new Map<string, number[]>()
 

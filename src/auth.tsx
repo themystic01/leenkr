@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { backend, hasBackend } from './lib/supabase'
 import {
+  MFA_RULE,
   RESET_RULE,
   SIGN_UP_RULE,
   SIGN_IN_RULE,
@@ -71,16 +72,20 @@ function loadSession(): Session | null {
   }
 }
 
-export type AuthResult = { ok: boolean; error?: string; needsConfirmation?: boolean }
+export type AuthResult = { ok: boolean; error?: string; needsConfirmation?: boolean; needsMfa?: boolean }
 
 type Auth = {
   session: Session | null
   /** False while a stored Supabase session is still being restored. */
   ready: boolean
   signIn: (email: string, password: string) => Promise<AuthResult>
+  /** True after a correct password on an account with an authenticator app: the code is still needed. */
+  mfaRequired: boolean
+  completeMfa: (code: string) => Promise<AuthResult>
+  cancelMfa: () => Promise<void>
   signUp: (email: string, password: string, name?: string) => Promise<AuthResult>
   resetPassword: (email: string) => Promise<AuthResult>
-  updatePassword: (password: string, currentPassword?: string) => Promise<AuthResult>
+  updatePassword: (password: string, currentPassword?: string, mfaCode?: string) => Promise<AuthResult>
   finishOnboarding: () => void
   /** Re-asks the database for the plan, after a Gumroad purchase. */
   refreshPlan: () => Promise<void>
@@ -92,6 +97,11 @@ const SessionContext = createContext<Auth | null>(null)
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => loadSession())
   const [ready, setReady] = useState(!hasBackend)
+  const [mfaRequired, setMfaRequired] = useState(false)
+  // Holds the user who passed the password step until the authenticator code is verified.
+  const pendingUser = useRef<AuthUser | null>(null)
+  // Auth events fired by our own calls are ignored; those calls set state themselves.
+  const quiet = useRef(0)
 
   // A Supabase user is onboarded once their page exists, or once this browser
   // has already walked them through the setup.
@@ -119,34 +129,55 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // Sets the app session, unless the account has a verified authenticator app
+  // and this token is still at the password-only level. In that case the user
+  // stays pending until completeMfa() applies the code. Returns true when the
+  // code is still needed.
+  const applyUser = useCallback(
+    async (user: AuthUser | null): Promise<boolean> => {
+      if (!user) {
+        pendingUser.current = null
+        setMfaRequired(false)
+        setSession(null)
+        setReady(true)
+        return false
+      }
+      if (backend) {
+        const { data: assurance } = await backend.auth.mfa.getAuthenticatorAssuranceLevel()
+        if (
+          assurance &&
+          assurance.nextLevel === 'aal2' &&
+          assurance.currentLevel !== 'aal2'
+        ) {
+          pendingUser.current = user
+          setSession(null)
+          setMfaRequired(true)
+          setReady(true)
+          return true
+        }
+      }
+      pendingUser.current = null
+      setMfaRequired(false)
+      setSession(await readSession(user))
+      setReady(true)
+      return false
+    },
+    [readSession],
+  )
+
   useEffect(() => {
     if (!backend) {
       setReady(true)
       return
     }
 
-    let alive = true
-    const apply = (user: AuthUser | null) => {
-      if (!user) {
-        if (alive) {
-          setSession(null)
-          setReady(true)
-        }
-        return
-      }
-      void readSession(user).then((next) => {
-        if (!alive) return
-        setSession(next)
-        setReady(true)
-      })
-    }
-
     backend.auth
       .getSession()
-      .then(({ data }) => apply(data.session?.user ?? null))
-      .catch(() => alive && setReady(true))
+      .then(({ data }) => applyUser(data.session?.user ?? null))
+      .catch(() => setReady(true))
 
     const { data: subscription } = backend.auth.onAuthStateChange((event, next) => {
+      if (quiet.current > 0) return
       // Signing in and out is handled by the actions themselves; this keeps a
       // refreshed or revoked token in step with the UI. INITIAL_SESSION and
       // SIGNED_IN are what a confirmation link produces on the way back in.
@@ -156,15 +187,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         event === 'TOKEN_REFRESHED' ||
         event === 'SIGNED_OUT'
       ) {
-        apply(next?.user ?? null)
+        void applyUser(next?.user ?? null)
       }
     })
 
     return () => {
-      alive = false
       subscription.subscription.unsubscribe()
     }
-  }, [readSession])
+  }, [applyUser])
 
   // The demo build keeps its session on this device, as before.
   useEffect(() => {
@@ -190,20 +220,66 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: `Too many sign-in attempts. Try again in ${waitLabel(wait)}.` }
       }
 
+      quiet.current++
       const { data, error } = await backend.auth.signInWithPassword({
         email: email.trim(),
         password,
       })
+      quiet.current--
       if (error) {
         recordFailure(key, SIGN_IN_RULE)
         return { ok: false, error: error.message }
       }
       clearAttempts(key)
-      if (data.user) setSession(await readSession(data.user))
+      if (!data.user) return { ok: true }
+      const needsMfa = await applyUser(data.user)
+      return { ok: true, needsMfa }
+    },
+    [applyUser],
+  )
+
+  const completeMfa = useCallback(
+    async (code: string): Promise<AuthResult> => {
+      if (!backend) {
+        return { ok: false, error: 'Two-factor authentication is not available in the demo.' }
+      }
+      const user = pendingUser.current
+      if (!user) return { ok: false, error: 'Sign in with your email and password first.' }
+      const trimmed = code.trim()
+      if (!/^\d{6}$/.test(trimmed)) {
+        return { ok: false, error: 'Enter the 6-digit code from your authenticator app.' }
+      }
+      const key = `mfa:${user.id}`
+      const wait = blockedFor(key, MFA_RULE)
+      if (wait > 0) {
+        return { ok: false, error: `Too many code attempts. Try again in ${waitLabel(wait)}.` }
+      }
+      const { data: factors, error: listError } = await backend.auth.mfa.listFactors()
+      if (listError) return { ok: false, error: listError.message }
+      const factor = factors.totp.find((item) => item.status === 'verified')
+      if (!factor) return { ok: false, error: 'No authenticator app is set up for this account.' }
+      quiet.current++
+      const { error } = await backend.auth.mfa.challengeAndVerify({
+        factorId: factor.id,
+        code: trimmed,
+      })
+      quiet.current--
+      if (error) {
+        recordFailure(key, MFA_RULE)
+        return { ok: false, error: error.message }
+      }
+      clearAttempts(key)
+      await applyUser(user)
       return { ok: true }
     },
-    [readSession],
+    [applyUser],
   )
+
+  const cancelMfa = useCallback(async () => {
+    pendingUser.current = null
+    setMfaRequired(false)
+    if (backend) await backend.auth.signOut()
+  }, [])
 
   const signUp = useCallback(
     async (email: string, password: string, name?: string): Promise<AuthResult> => {
@@ -264,25 +340,59 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const updatePassword = useCallback(
-    async (password: string, currentPassword?: string): Promise<AuthResult> => {
+    async (password: string, currentPassword?: string, mfaCode?: string): Promise<AuthResult> => {
       if (!backend) return { ok: false, error: 'Password changes aren’t available right now.' }
       // A signed-in change has to prove the old password; a recovery link has none.
       if (currentPassword !== undefined) {
         if (!session?.email) return { ok: false, error: 'Sign in again to change your password.' }
+        quiet.current++
         const { error: mismatch } = await backend.auth.signInWithPassword({
           email: session.email,
           password: currentPassword,
         })
+        quiet.current--
         if (mismatch) return { ok: false, error: 'That current password is not right.' }
+        // A password sign-in drops the level back to aal1. An account with an
+        // authenticator app must pass the code again before the password can change.
+        const { data: assurance } = await backend.auth.mfa.getAuthenticatorAssuranceLevel()
+        if (assurance && assurance.nextLevel === 'aal2' && assurance.currentLevel !== 'aal2') {
+          const code = (mfaCode ?? '').trim()
+          if (!/^\d{6}$/.test(code)) {
+            return {
+              ok: false,
+              error: 'Enter the 6-digit code from your authenticator app to change your password.',
+            }
+          }
+          const key = `mfa:${session.userId}`
+          const wait = blockedFor(key, MFA_RULE)
+          if (wait > 0) {
+            return { ok: false, error: `Too many code attempts. Try again in ${waitLabel(wait)}.` }
+          }
+          const { data: factors, error: listError } = await backend.auth.mfa.listFactors()
+          if (listError) return { ok: false, error: listError.message }
+          const factor = factors.totp.find((item) => item.status === 'verified')
+          if (!factor) return { ok: false, error: 'No authenticator app is set up for this account.' }
+          const { error: codeError } = await backend.auth.mfa.challengeAndVerify({
+            factorId: factor.id,
+            code,
+          })
+          if (codeError) {
+            recordFailure(key, MFA_RULE)
+            return { ok: false, error: codeError.message }
+          }
+          clearAttempts(key)
+        }
       }
+      quiet.current++
       const { data, error } = await backend.auth.updateUser({ password })
+      quiet.current--
       if (error) return { ok: false, error: error.message }
       // A reset should also end any session someone else may still be holding.
       await backend.auth.signOut({ scope: 'others' })
       if (data.user) setSession(await readSession(data.user))
       return { ok: true }
     },
-    [readSession, session?.email],
+    [readSession, session?.email, session?.userId],
   )
 
   const finishOnboarding = useCallback(() => {
@@ -304,6 +414,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     if (backend) void backend.auth.signOut()
+    pendingUser.current = null
+    setMfaRequired(false)
     setSession(null)
   }, [])
 
@@ -312,6 +424,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       session,
       ready,
       signIn,
+      mfaRequired,
+      completeMfa,
+      cancelMfa,
       signUp,
       resetPassword,
       updatePassword,
@@ -319,7 +434,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refreshPlan,
       signOut,
     }),
-    [session, ready, signIn, signUp, resetPassword, updatePassword, finishOnboarding, refreshPlan, signOut],
+    [
+      session,
+      ready,
+      signIn,
+      mfaRequired,
+      completeMfa,
+      cancelMfa,
+      signUp,
+      resetPassword,
+      updatePassword,
+      finishOnboarding,
+      refreshPlan,
+      signOut,
+    ],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

@@ -172,16 +172,286 @@ function AccountPanel() {
   )
 }
 
+type MfaFactorInfo = { id: string; name: string; verified: boolean }
+
+function TwoFactorSection({
+  factors,
+  mfaEnabled,
+  reload,
+}: {
+  factors: MfaFactorInfo[]
+  mfaEnabled: boolean
+  reload: () => Promise<void>
+}) {
+  const [enrolling, setEnrolling] = useState<{ id: string; qr: string; secret: string } | null>(null)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirmOff, setConfirmOff] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  const start = async () => {
+    if (!backend) return
+    setError('')
+    setNotice('')
+    setBusy(true)
+    // Drop half-finished setups from earlier visits so the factor limit is not hit.
+    const { data: listed } = await backend.auth.mfa.listFactors()
+    for (const stale of (listed?.totp ?? []).filter((item) => item.status !== 'verified')) {
+      await backend.auth.mfa.unenroll({ factorId: stale.id })
+    }
+    const { data, error: enrollError } = await backend.auth.mfa.enroll({
+      factorType: 'totp',
+      friendlyName: 'Leenkr',
+    })
+    setBusy(false)
+    if (enrollError || !data) {
+      setError(enrollError?.message ?? 'Could not start setup. Try again.')
+      return
+    }
+    setEnrolling({ id: data.id, qr: data.totp.qr_code, secret: data.totp.secret })
+    setCode('')
+  }
+
+  const verify = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!backend || !enrolling) return
+    const trimmed = code.trim()
+    if (!/^\d{6}$/.test(trimmed)) {
+      setError('Enter the 6-digit code from your authenticator app.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const { error: verifyError } = await backend.auth.mfa.challengeAndVerify({
+      factorId: enrolling.id,
+      code: trimmed,
+    })
+    setBusy(false)
+    if (verifyError) {
+      setError(verifyError.message || 'That code did not work. Try the next code.')
+      return
+    }
+    setEnrolling(null)
+    setCode('')
+    setNotice('Two-factor authentication is on. You will be asked for a code at sign-in.')
+    await reload()
+  }
+
+  const cancelSetup = async () => {
+    if (backend && enrolling) {
+      await backend.auth.mfa.unenroll({ factorId: enrolling.id })
+    }
+    setEnrolling(null)
+    setCode('')
+    setError('')
+  }
+
+  const turnOff = async (factorId: string) => {
+    if (!backend) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    const { error: offError } = await backend.auth.mfa.unenroll({ factorId })
+    setBusy(false)
+    if (offError) {
+      setError(offError.message)
+      return
+    }
+    setConfirmOff('')
+    setNotice('Two-factor authentication is off.')
+    await reload()
+  }
+
+  const copySecret = async () => {
+    if (!enrolling) return
+    try {
+      await navigator.clipboard.writeText(enrolling.secret)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      setError('Copying is blocked in this browser — select the key and copy it by hand.')
+    }
+  }
+
+  const verifiedFactors = factors.filter((factor) => factor.verified)
+  const qrSrc = enrolling
+    ? enrolling.qr.startsWith('data:')
+      ? enrolling.qr
+      : `data:image/svg+xml;utf-8,${encodeURIComponent(enrolling.qr)}`
+    : ''
+
+  return (
+    <section className="card settings-card">
+      <div className="settings-row">
+        <span className="settings-mark">
+          <Lock size={17} />
+        </span>
+        <div className="settings-copy">
+          <h2 className="card-title">Two-factor authentication</h2>
+          <p className="tool-copy">
+            {!backend
+              ? 'An authenticator app needs a connected account.'
+              : mfaEnabled
+                ? 'On. Signing in asks for a 6-digit code from your authenticator app.'
+                : 'Off. Add an authenticator app so signing in asks for a 6-digit code as well as your password.'}
+          </p>
+        </div>
+        {backend ? <span className={mfaEnabled ? 'pill live' : 'pill'}>{mfaEnabled ? 'On' : 'Off'}</span> : null}
+      </div>
+
+      {backend && enrolling ? (
+        <form onSubmit={verify} noValidate>
+          <ol className="settings-hint" style={{ margin: '0 0 14px', paddingLeft: 18 }}>
+            <li>Scan this QR code with your authenticator app.</li>
+            <li>Or type the setup key into the app.</li>
+            <li>Then enter the 6-digit code the app shows.</li>
+          </ol>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start' }}>
+            <img
+              src={qrSrc}
+              alt="QR code for the authenticator app"
+              width={180}
+              height={180}
+              style={{ background: '#fff', padding: 8, borderRadius: 12, border: '1px solid var(--line, #e7e5e4)' }}
+            />
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <div className="field">
+                <label htmlFor="mfa-secret">Setup key</label>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    id="mfa-secret"
+                    className="input mono"
+                    readOnly
+                    value={enrolling.secret}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <button type="button" className="btn ghost sm" onClick={() => void copySecret()}>
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="mfa-code">6-digit code</label>
+                <input
+                  id="mfa-code"
+                  className="input mono"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="123456"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
+              </div>
+            </div>
+          </div>
+          <div className="editor-foot">
+            <div className="foot-right">
+              {error ? <span className="form-note">{error}</span> : null}
+            </div>
+            <div className="head-actions">
+              <button type="button" className="btn ghost sm" onClick={() => void cancelSetup()} disabled={busy}>
+                Cancel
+              </button>
+              <button type="submit" className="btn sm" disabled={busy}>
+                {busy ? 'Checking…' : 'Turn on'}
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+
+      {backend && !enrolling ? (
+        <>
+          {verifiedFactors.map((factor) => (
+            <div
+              key={factor.id}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 14, flexWrap: 'wrap' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Lock size={15} />
+                {factor.name}
+              </span>
+              {confirmOff === factor.id ? (
+                <span className="head-actions">
+                  <button type="button" className="btn ghost sm" onClick={() => setConfirmOff('')} disabled={busy}>
+                    Keep it
+                  </button>
+                  <button type="button" className="btn sm" onClick={() => void turnOff(factor.id)} disabled={busy}>
+                    {busy ? 'Turning off…' : 'Confirm turn off'}
+                  </button>
+                </span>
+              ) : (
+                <button type="button" className="btn ghost sm" onClick={() => setConfirmOff(factor.id)} disabled={busy}>
+                  <Trash2 size={14} />
+                  Turn off
+                </button>
+              )}
+            </div>
+          ))}
+
+          {!mfaEnabled ? (
+            <div className="editor-foot">
+              <div className="foot-right" />
+              <button type="button" className="btn sm" onClick={() => void start()} disabled={busy}>
+                {busy ? 'Starting…' : 'Set up authenticator app'}
+              </button>
+            </div>
+          ) : null}
+
+          {notice ? <p className="saved-note"><Check size={14} />{notice}</p> : null}
+          {error ? <p className="form-note">{error}</p> : null}
+          {mfaEnabled ? (
+            <p className="settings-hint">
+              Turning this off removes the code step at sign-in. Keep a backup of the setup key or
+              your recovery access before you remove the app.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  )
+}
+
 function SecurityPanel() {
   const { profile } = useProfile()
-  const { updatePassword } = useSession()
+  const { updatePassword, session } = useSession()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
+  const [factors, setFactors] = useState<MfaFactorInfo[] | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saved, setSaved] = useState(false)
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const reloadFactors = useCallback(async () => {
+    if (!backend || !session) {
+      setFactors([])
+      return
+    }
+    const { data, error } = await backend.auth.mfa.listFactors()
+    if (error) {
+      setFactors([])
+      return
+    }
+    setFactors(
+      (data?.totp ?? []).map((factor) => ({
+        id: factor.id,
+        name: factor.friendly_name || 'Authenticator app',
+        verified: factor.status === 'verified',
+      })),
+    )
+  }, [session])
+
+  useEffect(() => {
+    void reloadFactors()
+  }, [reloadFactors])
+
+  const mfaEnabled = Boolean(factors?.some((factor) => factor.verified))
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -190,13 +460,16 @@ function SecurityPanel() {
     const problem = passwordProblem(next)
     if (problem) found.next = problem
     if (confirm !== next) found.confirm = 'The two passwords don’t match.'
+    if (mfaEnabled && !/^\d{6}$/.test(mfaCode.trim())) {
+      found.mfa = 'Enter the 6-digit code from your authenticator app.'
+    }
     setErrors(found)
     setSaved(false)
     setFailure('')
     if (Object.keys(found).length > 0) return
 
     setBusy(true)
-    const result = await updatePassword(next, current)
+    const result = await updatePassword(next, current, mfaEnabled ? mfaCode : undefined)
     setBusy(false)
     if (!result.ok) {
       setFailure(result.error ?? 'Could not save the new password.')
@@ -205,6 +478,7 @@ function SecurityPanel() {
     setCurrent('')
     setNext('')
     setConfirm('')
+    setMfaCode('')
     setSaved(true)
   }
 
@@ -248,6 +522,26 @@ function SecurityPanel() {
               {errors.confirm ? <p className="field-error">{errors.confirm}</p> : null}
             </div>
           </div>
+          {mfaEnabled ? (
+            <div className="field">
+              <label htmlFor="security-mfa">Authenticator code</label>
+              <input
+                id="security-mfa"
+                className="input mono"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="123456"
+                value={mfaCode}
+                onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              />
+              {errors.mfa ? (
+                <p className="field-error">{errors.mfa}</p>
+              ) : (
+                <p className="hint">Two-factor authentication is on, so changing the password asks for a code too.</p>
+              )}
+            </div>
+          ) : null}
           <div className="editor-foot">
             <div className="foot-right">
               {saved ? (
@@ -268,25 +562,7 @@ function SecurityPanel() {
         </form>
       </section>
 
-      <section className="card settings-card">
-        <div className="settings-row">
-          <span className="settings-mark">
-            <Lock size={17} />
-          </span>
-          <div className="settings-copy">
-            <h2 className="card-title">Two-factor authentication</h2>
-            <p className="tool-copy">
-              Not available yet. Leenkr does not ask for a code at sign-in today, so this option
-              stays off. Use a strong password until it is ready.
-            </p>
-          </div>
-          <span className="pill">Coming soon</span>
-        </div>
-        <p className="settings-hint">
-          The old switch only saved a value and did not add a second step. It is removed so it
-          cannot give a false sense of safety.
-        </p>
-      </section>
+      <TwoFactorSection factors={factors ?? []} mfaEnabled={mfaEnabled} reload={reloadFactors} />
     </div>
   )
 }

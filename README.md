@@ -69,5 +69,17 @@ The sign-in, sign-up and reset forms have a short cooldown in the browser
 Supabase: Authentication → Rate Limits (sign-in, sign-up and password reset),
 and turn on CAPTCHA there if attacks continue.
 
-Two-factor authentication is not built yet. The settings page says so and
-does not offer a switch.
+## Two-factor authentication
+
+Accounts can turn on an authenticator app (TOTP) in Settings → Security. The
+enrolment, the sign-in code check and turning it off use Supabase Multi-Factor
+Authentication (`supabase.auth.mfa`). A correct password alone does not open
+the app: the session is held until the 6-digit code passes.
+
+The database enforces the step too. `public.mfa_ok()` requires an `aal2` token
+for any user with a verified TOTP factor, and a restrictive row-level policy on
+each owner table plus the admin and verification functions use it. A
+password-only token cannot read or write owner data through the REST API.
+
+There are no recovery codes. If a user loses the authenticator app, remove the
+factor for that user in Supabase → Authentication → Users.
