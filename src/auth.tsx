@@ -1,5 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backend, hasBackend } from './lib/supabase'
+import {
+  RESET_RULE,
+  SIGN_UP_RULE,
+  SIGN_IN_RULE,
+  blockedFor,
+  clearAttempts,
+  recordFailure,
+  waitLabel,
+} from './lib/throttle'
 
 export type Plan = 'free' | 'pro' | 'creator'
 
@@ -175,11 +184,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { ok: true }
       }
 
+      const key = `signin:${email.trim().toLowerCase()}`
+      const wait = blockedFor(key, SIGN_IN_RULE)
+      if (wait > 0) {
+        return { ok: false, error: `Too many sign-in attempts. Try again in ${waitLabel(wait)}.` }
+      }
+
       const { data, error } = await backend.auth.signInWithPassword({
         email: email.trim(),
         password,
       })
-      if (error) return { ok: false, error: error.message }
+      if (error) {
+        recordFailure(key, SIGN_IN_RULE)
+        return { ok: false, error: error.message }
+      }
+      clearAttempts(key)
       if (data.user) setSession(await readSession(data.user))
       return { ok: true }
     },
@@ -194,6 +213,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { ok: true }
       }
 
+      const key = `signup:${email.trim().toLowerCase()}`
+      const wait = blockedFor(key, SIGN_UP_RULE)
+      if (wait > 0) {
+        return { ok: false, error: `Too many sign-up attempts. Try again in ${waitLabel(wait)}.` }
+      }
+
       const { data, error } = await backend.auth.signUp({
         email: email.trim(),
         password,
@@ -205,7 +230,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           data: { name: displayName },
         },
       })
-      if (error) return { ok: false, error: error.message }
+      if (error) {
+        recordFailure(key, SIGN_UP_RULE)
+        return { ok: false, error: error.message }
+      }
+      clearAttempts(key)
       // With email confirmation on, there is no session until the link is used.
       if (!data.session || !data.user) return { ok: true, needsConfirmation: true }
 
@@ -217,11 +246,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const resetPassword = useCallback(async (email: string): Promise<AuthResult> => {
     if (!backend) return { ok: false, error: 'Password reset isn’t available right now.' }
+    const key = `reset:${email.trim().toLowerCase()}`
+    const wait = blockedFor(key, RESET_RULE)
+    if (wait > 0) {
+      return { ok: false, error: `Too many reset requests. Try again in ${waitLabel(wait)}.` }
+    }
     const { error } = await backend.auth.resetPasswordForEmail(email.trim(), {
       // The recovery link comes back to a page that can set a new password.
       redirectTo: `${window.location.origin}/reset-password`,
     })
-    if (error) return { ok: false, error: error.message }
+    if (error) {
+      recordFailure(key, RESET_RULE)
+      return { ok: false, error: error.message }
+    }
+    clearAttempts(key)
     return { ok: true }
   }, [])
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Check, ImagePlus, Package, Trash2, X } from 'lucide-react'
-import { downscaleImage } from '../lib/image'
+import { downscaleImage, imageTooLarge } from '../lib/image'
 import {
   CURRENCIES,
   PRODUCT_CATEGORIES,
@@ -90,8 +90,13 @@ export default function ProductDialog({ open, product, onClose, onSave }: Props)
       setPhotoError('That file is not an image.')
       return
     }
+    if (imageTooLarge(file)) {
+      setPhotoError('That image is too large. Use one under 5 MB.')
+      return
+    }
     try {
       patch('image', await downscaleImage(file, 768))
+      event.target.value = ''
     } catch {
       setPhotoError('Could not read that image. Try another one.')
     }

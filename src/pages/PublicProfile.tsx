@@ -7,7 +7,7 @@ import PlatformIcon from '../components/PlatformIcon'
 import TabSwitch, { ContentPanel, type ContentTab } from '../components/TabSwitch'
 import VerifiedBadge from '../components/VerifiedBadge'
 import { isReservedHandle } from '../lib/handle'
-import { PAGE_ACCENTS, hostOf, priceLabel, socialUrl, useProfile, type Product, type Profile } from '../store'
+import { PAGE_ACCENTS, hostOf, priceLabel, safeHref, safeSocialHref, useProfile, type Product, type Profile } from '../store'
 import { fetchPublicPage, recordPageEvent, type EventTarget as ClickTarget } from '../lib/api'
 import { hasBackend } from '../lib/supabase'
 import { useSession } from '../auth'
@@ -15,6 +15,7 @@ import { useSession } from '../auth'
 function ProductCard({ product, onOpen }: { product: Product; onOpen?: () => void }) {
   const [imageFailed, setImageFailed] = useState(false)
   const showImage = product.image && !imageFailed
+  const externalHref = safeHref(product.externalUrl)
 
   return (
     <article className="product-card">
@@ -36,10 +37,10 @@ function ProductCard({ product, onOpen }: { product: Product; onOpen?: () => voi
         {product.description ? <p>{product.description}</p> : null}
         <div className="product-foot">
           <span className="price">{priceLabel(product)}</span>
-          {product.externalUrl ? (
+          {externalHref ? (
             <a
               className="btn sm"
-              href={product.externalUrl}
+              href={externalHref}
               target="_blank"
               rel="noreferrer"
               onClick={onOpen}
@@ -210,20 +211,32 @@ export default function PublicProfile() {
 
           {profile.socials.length > 0 ? (
             <div className="social-row">
-              {profile.socials.map((social) => (
-                <a
-                  key={social.id}
-                  className="social-pill"
-                  href={socialUrl(social)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <span className="social-mono">
-                    <PlatformIcon platform={social.platform} size={12} />
+              {profile.socials.map((social) => {
+                const href = safeSocialHref(social)
+                const label = (
+                  <>
+                    <span className="social-mono">
+                      <PlatformIcon platform={social.platform} size={12} />
+                    </span>
+                    {social.handle ? '@' + social.handle.replace(/^@/, '') : 'Profile'}
+                  </>
+                )
+                return href ? (
+                  <a
+                    key={social.id}
+                    className="social-pill"
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {label}
+                  </a>
+                ) : (
+                  <span key={social.id} className="social-pill">
+                    {label}
                   </span>
-                  {social.handle ? '@' + social.handle.replace(/^@/, '') : 'Profile'}
-                </a>
-              ))}
+                )
+              })}
             </div>
           ) : null}
         </header>
@@ -249,35 +262,49 @@ export default function PublicProfile() {
 
               {activeTab === 'links' ? (
                 <div className="link-list">
-                  {profile.links.map((link) => (
-                    <a
-                      className="link-row"
-                      key={link.id}
-                      href={link.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={() => track('link', link.id)}
-                    >
-                      <span className="link-ico">
-                        <Link2 size={15} />
+                  {profile.links.map((link) => {
+                    const href = safeHref(link.url)
+                    const body = (
+                      <>
+                        <span className="link-ico">
+                          <Link2 size={15} />
+                        </span>
+                        <span className="link-body">
+                          <span className="link-title">{link.title}</span>
+                          <span className="link-host">{hostOf(link.url)}</span>
+                        </span>
+                        <ArrowUpRight size={16} />
+                      </>
+                    )
+                    return href ? (
+                      <a
+                        className="link-row"
+                        key={link.id}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => track('link', link.id)}
+                      >
+                        {body}
+                      </a>
+                    ) : (
+                      <span className="link-row" key={link.id}>
+                        {body}
                       </span>
-                      <span className="link-body">
-                        <span className="link-title">{link.title}</span>
-                        <span className="link-host">{hostOf(link.url)}</span>
-                      </span>
-                      <ArrowUpRight size={16} />
-                    </a>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : null}
 
               {activeTab === 'connect' ? (
                 <div className="connect-grid">
                   {profile.connects.map((item) => {
-                    const href =
-                      item.kind === 'email' && !item.value.startsWith('http')
-                        ? `mailto:${item.value}`
-                        : item.value || '#'
+                    const isEmail = item.kind === 'email' && !/^https?:\/\//i.test(item.value.trim())
+                    const href = isEmail
+                      ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.value.trim())
+                        ? `mailto:${item.value.trim()}`
+                        : null
+                      : safeHref(item.value)
                     const Icon =
                       item.kind === 'call'
                         ? Calendar
@@ -286,15 +313,8 @@ export default function PublicProfile() {
                           : item.kind === 'collab'
                             ? Sparkles
                             : Mail
-                    return (
-                      <a
-                        className="connect-card"
-                        key={item.id}
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => track('connect', item.id)}
-                      >
+                    const body = (
+                      <>
                         <span className="link-ico">
                           <Icon size={16} />
                         </span>
@@ -303,7 +323,23 @@ export default function PublicProfile() {
                           <span className="connect-value">{item.value.replace(/^mailto:/, '')}</span>
                         </span>
                         <ArrowUpRight size={16} />
+                      </>
+                    )
+                    return href ? (
+                      <a
+                        className="connect-card"
+                        key={item.id}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => track('connect', item.id)}
+                      >
+                        {body}
                       </a>
+                    ) : (
+                      <span className="connect-card" key={item.id}>
+                        {body}
+                      </span>
                     )
                   })}
                 </div>

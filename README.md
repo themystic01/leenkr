@@ -34,7 +34,7 @@ table owns the plan, and `account_plan()` is the only thing the app asks for it.
    - `SUPABASE_URL`
    - `SUPABASE_SERVICE_ROLE_KEY` (secret, server only)
    - `GUMROAD_PING_SECRET` (any long random string)
-   - `GUMROAD_ACCESS_TOKEN` (optional; verifies each sale with the Gumroad API)
+   - `GUMROAD_ACCESS_TOKEN` (required; verifies each sale with the Gumroad API. Without it the ping endpoint refuses to grant a plan.)
 
 4. In Gumroad, set the ping URL to
    `https://<your-domain>/api/gumroad?secret=<GUMROAD_PING_SECRET>`.
@@ -61,3 +61,13 @@ email and no `u=` is stored but grants no plan.
 
 Access lasts until `subscriptions.current_period_end`. Each renewal ping extends
 it by one period, so a missed cancellation webhook still expires on its own.
+
+## Auth rate limits
+
+The sign-in, sign-up and reset forms have a short cooldown in the browser
+(`src/lib/throttle.ts`). That only protects one browser. Set the real limits in
+Supabase: Authentication → Rate Limits (sign-in, sign-up and password reset),
+and turn on CAPTCHA there if attacks continue.
+
+Two-factor authentication is not built yet. The settings page says so and
+does not offer a switch.

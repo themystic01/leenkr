@@ -6,9 +6,15 @@
 //
 // Setup: point Gumroad's ping at
 //   https://<your-domain>/api/gumroad?secret=<GUMROAD_PING_SECRET>
-// Pings are not signed, so the secret in the URL is the gate. When
-// GUMROAD_ACCESS_TOKEN is set, the sale is also read back from the Gumroad API
-// and that copy is what gets stored — a forged ping cannot grant a plan.
+// Pings are not signed, so the secret in the URL is the gate. GUMROAD_ACCESS_TOKEN
+// is required: every sale is read back from the Gumroad API and that copy is
+// what gets stored, so a forged ping cannot grant a plan. Without the token the
+// endpoint refuses to grant anything.
+//
+// The secret sits in a URL (and may land in logs), so keep it long and random.
+// The sale readback is what actually protects plans.
+
+import { timingSafeEqual } from 'node:crypto'
 
 const MAX_BODY = 512 * 1024
 
@@ -49,9 +55,17 @@ function nest(form) {
 
 const asString = (value) => (typeof value === 'string' ? value : value == null ? '' : String(value))
 
+function secretsMatch(given, expected) {
+  if (typeof given !== 'string') return false
+  const a = Buffer.from(given)
+  const b = Buffer.from(expected)
+  if (a.length !== b.length) return false
+  return timingSafeEqual(a, b)
+}
+
 async function formalSale(saleId) {
   const token = process.env.GUMROAD_ACCESS_TOKEN
-  if (!token || !saleId) return null
+  if (!token || !saleId) return { error: 'missing_token' }
   try {
     const response = await fetch(
       `https://api.gumroad.com/v2/sales/${encodeURIComponent(saleId)}?access_token=${encodeURIComponent(token)}`,
@@ -59,7 +73,7 @@ async function formalSale(saleId) {
     )
     if (!response.ok) return { error: `gumroad ${response.status}` }
     const data = await response.json()
-    return data && data.success && data.sale ? data.sale : { error: 'sale not found' }
+    return data && data.success && data.sale ? { sale: data.sale } : { error: 'sale not found' }
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'gumroad request failed' }
   }
@@ -77,8 +91,13 @@ export default async function handler(req, res) {
   }
 
   const url = new URL(req.url ?? '/', 'https://leenkr.app')
-  if (url.searchParams.get('secret') !== secret) {
+  if (!secretsMatch(url.searchParams.get('secret') ?? '', secret)) {
     return res.status(401).json({ ok: false, error: 'bad_secret' })
+  }
+
+  // Fail closed: without the Gumroad API readback, a ping is only a claim.
+  if (!process.env.GUMROAD_ACCESS_TOKEN) {
+    return res.status(503).json({ ok: false, error: 'verifier_not_configured' })
   }
 
   const supabaseUrl = process.env.SUPABASE_URL
@@ -99,23 +118,36 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'missing_sale_id' })
   }
 
-  // Read the sale back when we can: the API copy is the trustworthy one.
-  const sale = await formalSale(saleId)
-  if (sale && sale.error) {
-    return res.status(502).json({ ok: false, error: sale.error })
+  // The API copy of the sale is the trustworthy one. Everything that decides
+  // the account and the plan comes from it, never from the POST body alone.
+  const verified = await formalSale(saleId)
+  if (verified.error) {
+    return res.status(502).json({ ok: false, error: verified.error })
   }
-  if (sale) {
-    payload = {
-      ...payload,
-      product_id: asString(sale.product_id) || asString(payload.product_id),
-      email: asString(sale.email) || asString(payload.email),
-      subscription_id: asString(sale.subscription_id) || asString(payload.subscription_id),
-      recurrence: asString(sale.recurrence) || asString(payload.recurrence),
-      price: sale.price ?? payload.price,
-      refunded: sale.refunded ?? payload.refunded,
-      // url_params only exists on the ping, so it is kept as received.
-      url_params: payload.url_params ?? {},
-    }
+  const sale = verified.sale
+  if (!sale) {
+    return res.status(502).json({ ok: false, error: 'sale not verified' })
+  }
+
+  const kind = asString(payload.resource_name) || 'sale'
+  const grantKind = kind === 'sale' || kind === 'subscription_restarted'
+  // A refunded sale must never start or extend a plan.
+  if (grantKind && sale.refunded === true) {
+    return res.status(200).json({ ok: true, ignored: 'refunded' })
+  }
+
+  payload = {
+    resource_name: kind,
+    sale_id: saleId,
+    product_id: asString(sale.product_id),
+    email: asString(sale.email),
+    subscription_id: asString(sale.subscription_id),
+    recurrence: asString(sale.recurrence),
+    price: sale.price,
+    refunded: sale.refunded ?? false,
+    // Prefer the url_params on Gumroad's own sale record when it carries them.
+    url_params:
+      sale.url_params && typeof sale.url_params === 'object' ? sale.url_params : payload.url_params ?? {},
   }
 
   let response

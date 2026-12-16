@@ -148,6 +148,20 @@ export function hostOf(url: string) {
   }
 }
 
+// Only these links may go into an href. Anything else (javascript:, data:,
+// vbscript:, or a broken value) is refused, whoever saved it.
+export function safeHref(value: string | null | undefined, allowMailto = false): string | null {
+  if (!value) return null
+  const cleaned = value.trim().replace(/[\u0000-\u001f\u007f]/g, '')
+  if (!cleaned) return null
+  if (allowMailto && /^mailto:[^\s]+$/i.test(cleaned)) return cleaned
+  return /^https?:\/\/[^\s]+$/i.test(cleaned) ? cleaned : null
+}
+
+export function safeSocialHref(social: Social): string | null {
+  return safeHref(socialUrl(social))
+}
+
 const seed: Profile = {
   name: 'Lein Karr',
   username: 'lein',

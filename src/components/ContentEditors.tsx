@@ -16,11 +16,18 @@ export function LinksEditor({
 }) {
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!title.trim()) return
-    onAdd({ title: title.trim(), url: url.trim() || 'https://example.com' })
+    const nextUrl = url.trim() || 'https://example.com'
+    if (!/^https?:\/\/[^\s]+$/i.test(nextUrl)) {
+      setError('Use a full link that starts with https://')
+      return
+    }
+    setError('')
+    onAdd({ title: title.trim(), url: nextUrl })
     setTitle('')
     setUrl('')
   }
@@ -52,14 +59,19 @@ export function LinksEditor({
         />
         <input
           className="input"
+          type="url"
           placeholder="https://"
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => {
+            setError('')
+            setUrl(e.target.value)
+          }}
         />
         <button className="btn ghost sm" type="submit">
           <Plus size={15} />
           Add link
         </button>
+        {error ? <p className="field-error">{error}</p> : null}
       </form>
       )}
     </>

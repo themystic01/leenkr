@@ -173,7 +173,7 @@ function AccountPanel() {
 }
 
 function SecurityPanel() {
-  const { profile, save } = useProfile()
+  const { profile } = useProfile()
   const { updatePassword } = useSession()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -207,8 +207,6 @@ function SecurityPanel() {
     setConfirm('')
     setSaved(true)
   }
-
-  const twoFactor = profile.security.twoFactor
 
   return (
     <div className="settings-stack">
@@ -278,28 +276,15 @@ function SecurityPanel() {
           <div className="settings-copy">
             <h2 className="card-title">Two-factor authentication</h2>
             <p className="tool-copy">
-              {twoFactor
-                ? 'On — you’ll enter a 6-digit code from your authenticator app after your password.'
-                : 'Add a second step to sign-in with an authenticator app.'}
+              Not available yet. Leenkr does not ask for a code at sign-in today, so this option
+              stays off. Use a strong password until it is ready.
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={twoFactor}
-            aria-label="Two-factor authentication"
-            className={twoFactor ? 'toggle on' : 'toggle'}
-            onClick={() =>
-              save({ ...profile, security: { ...profile.security, twoFactor: !twoFactor } })
-            }
-          >
-            <span className="toggle-knob" />
-          </button>
+          <span className="pill">Coming soon</span>
         </div>
         <p className="settings-hint">
-          {twoFactor
-            ? 'Keep your recovery codes somewhere safe. This build stores the switch, not the codes.'
-            : 'Turn it on and Leenkr asks for a code before letting anyone into your studio.'}
+          The old switch only saved a value and did not add a second step. It is removed so it
+          cannot give a false sense of safety.
         </p>
       </section>
     </div>

@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Check, ImagePlus } from 'lucide-react'
 import Avatar from '../components/Avatar'
 import { isHandleAvailable } from '../lib/api'
 import { isReservedHandle } from '../lib/handle'
-import { downscaleImage } from '../lib/image'
+import { downscaleImage, imageTooLarge } from '../lib/image'
 import { useProfile, type Profile } from '../store'
 
 type StepKey = 'identity' | 'bio'
@@ -92,8 +92,13 @@ export default function ProfileEditor() {
       setPhotoError('That file is not an image.')
       return
     }
+    if (imageTooLarge(file)) {
+      setPhotoError('That image is too large. Use one under 5 MB.')
+      return
+    }
     try {
       const photo = await downscaleImage(file)
+      event.target.value = ''
       setDraft((current) => ({ ...current, photo }))
     } catch {
       setPhotoError('Could not read that image. Try another one.')

@@ -1,3 +1,10 @@
+// Files larger than this are refused before the browser reads them.
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+export function imageTooLarge(file: File) {
+  return file.size > MAX_IMAGE_BYTES
+}
+
 // Reads an uploaded image and returns a square, centre-cropped JPEG data URL.
 export async function downscaleImage(file: File, size = 512): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
